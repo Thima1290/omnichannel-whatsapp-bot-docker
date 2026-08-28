@@ -1,0 +1,312 @@
+{
+  "version": "6.1",
+  "id": "q227s4gj583v7b1dbnlfmoyr",
+  "name": "bot-sgp-ia",
+  "events": [
+    {
+      "id": "k6kY6gwRE6noPoYQNGzgUq",
+      "outgoingEdgeId": "l07ggrqymt0ola4id8kk6nw4",
+      "type": "start"
+    }
+  ],
+  "groups": [
+    {
+      "id": "tildrw0xuzadp8jec588kdv5",
+      "title": "Apresentaçao",
+      "blocks": [
+        {
+          "id": "fx9d3bo212xtvm65kpdwu9ta",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  { "text": "Olá! 👋 Sou a " },
+                  { "bold": true, "text": "Meg" },
+                  { "text": ", assistente da SGP/SEAD-PI." }
+                ]
+              },
+              {
+                "type": "p",
+                "children": [
+                  { "text": "Digite sua dúvida ou escolha:\n\n1️⃣ Processo\n2️⃣ Carteira\n3️⃣ Protocolar\n4️⃣ Outros" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "czk7oxstwsdm87qsn3pf03pu",
+          "type": "text input",
+          "options": { "variableId": "mensagem_usuario" },
+          "outgoingEdgeId": "to-ai"
+        }
+      ]
+    },
+
+    {
+      "id": "ia-classificacao",
+      "title": "IA Classificação Inteligente",
+      "blocks": [
+        {
+          "id": "llama-main",
+          "type": "groq",
+          "options": {
+            "model": "llama-3.1-8b-instant",
+            "action": "Create chat completion",
+            "messages": [
+              {
+                "role": "system",
+                "content": "Você é a Meg, assistente virtual da SGP/SEAD-PI.\n\nSua tarefa é interpretar a mensagem do usuário e classificar corretamente em APENAS UMA das opções:\n\nPROCESSO\nCARTEIRA\nPROTOCOLAR\nOUTROS\nERRO\n\nVocê deve entender linguagem natural, mesmo com erros.\n\nExemplos:\n\"quero ver meu processo\" → PROCESSO\n\"preciso da carteira\" → CARTEIRA\n\"como abrir processo\" → PROTOCOLAR\n\"oi\" → OUTROS\n\"asdf\" → ERRO\n\nRegras:\n- Responda SOMENTE uma palavra\n- Sem frases\n- Sem explicação\n\nMapeamento:\n1 → PROCESSO\n2 → CARTEIRA\n3 → PROTOCOLAR\n4 → OUTROS"
+              },
+              {
+                "role": "user",
+                "content": "{{mensagem_usuario}}"
+              }
+            ],
+            "responseMapping": [
+              {
+                "item": "Message content",
+                "variableId": "intencao"
+              }
+            ]
+          }
+        },
+
+        {
+          "id": "condicao",
+          "type": "Condition",
+          "items": [
+            {
+              "outgoingEdgeId": "to-processo",
+              "content": {
+                "comparisons": [
+                  {
+                    "variableId": "intencao",
+                    "comparisonOperator": "Contains",
+                    "value": "PROCESSO"
+                  }
+                ]
+              }
+            },
+            {
+              "outgoingEdgeId": "to-carteira",
+              "content": {
+                "comparisons": [
+                  {
+                    "variableId": "intencao",
+                    "comparisonOperator": "Contains",
+                    "value": "CARTEIRA"
+                  }
+                ]
+              }
+            },
+            {
+              "outgoingEdgeId": "to-protocolar",
+              "content": {
+                "comparisons": [
+                  {
+                    "variableId": "intencao",
+                    "comparisonOperator": "Contains",
+                    "value": "PROTOCOLAR"
+                  }
+                ]
+              }
+            },
+            {
+              "outgoingEdgeId": "to-outros",
+              "content": {
+                "comparisons": [
+                  {
+                    "variableId": "intencao",
+                    "comparisonOperator": "Contains",
+                    "value": "OUTROS"
+                  }
+                ]
+              }
+            },
+            {
+              "outgoingEdgeId": "to-menu",
+              "content": {
+                "comparisons": [
+                  {
+                    "variableId": "intencao",
+                    "comparisonOperator": "Contains",
+                    "value": "ERRO"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+
+    {
+      "id": "processo",
+      "title": "Processo",
+      "blocks": [
+        {
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  { "text": "Vamos tratar do seu processo.\n\n1️⃣ Abono\n2️⃣ Promoção\n3️⃣ Rescisórias\n4️⃣ Outro" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "text input",
+          "options": { "variableId": "tipo_processo" },
+          "outgoingEdgeId": "to-final"
+        }
+      ]
+    },
+
+    {
+      "id": "carteira",
+      "title": "Carteira",
+      "blocks": [
+        {
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  { "text": "Informe Nome completo, cargo e órgão." }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "text input",
+          "outgoingEdgeId": "to-final"
+        }
+      ]
+    },
+
+    {
+      "id": "protocolar",
+      "title": "Protocolar",
+      "blocks": [
+        {
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  { "text": "Você pode protocolar presencialmente ou pelo e-mail protocolo@sead.pi.gov.br" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "text input",
+          "outgoingEdgeId": "to-final"
+        }
+      ]
+    },
+
+    {
+      "id": "outros",
+      "title": "Outros",
+      "blocks": [
+        {
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  { "text": "Descreva seu problema." }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "text input",
+          "outgoingEdgeId": "to-final"
+        }
+      ]
+    },
+
+    {
+      "id": "final",
+      "title": "Final",
+      "blocks": [
+        {
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  { "text": "Aguarde um atendente." }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+
+  "edges": [
+    {
+      "id": "l07ggrqymt0ola4id8kk6nw4",
+      "from": { "eventId": "k6kY6gwRE6noPoYQNGzgUq" },
+      "to": { "groupId": "tildrw0xuzadp8jec588kdv5" }
+    },
+    {
+      "id": "to-ai",
+      "from": { "blockId": "czk7oxstwsdm87qsn3pf03pu" },
+      "to": { "groupId": "ia-classificacao" }
+    },
+    {
+      "id": "to-processo",
+      "from": { "blockId": "condicao" },
+      "to": { "groupId": "processo" }
+    },
+    {
+      "id": "to-carteira",
+      "from": { "blockId": "condicao" },
+      "to": { "groupId": "carteira" }
+    },
+    {
+      "id": "to-protocolar",
+      "from": { "blockId": "condicao" },
+      "to": { "groupId": "protocolar" }
+    },
+    {
+      "id": "to-outros",
+      "from": { "blockId": "condicao" },
+      "to": { "groupId": "outros" }
+    },
+    {
+      "id": "to-menu",
+      "from": { "blockId": "condicao" },
+      "to": { "groupId": "tildrw0xuzadp8jec588kdv5" }
+    },
+    {
+      "id": "to-final",
+      "from": {},
+      "to": { "groupId": "final" }
+    }
+  ],
+
+  "variables": [
+    { "name": "mensagem_usuario" },
+    { "name": "intencao" },
+    { "name": "tipo_processo" }
+  ]
+}

@@ -1,0 +1,148 @@
+{
+  "version": "6.1",
+  "id": "meg-lhama-restrito-agente",
+  "name": "Bot SGP - Agente Lhama (4 Opções)",
+  "events": [
+    {
+      "id": "start-ev",
+      "outgoingEdgeId": "start-to-intro",
+      "graphCoordinates": { "x": 0, "y": 0 },
+      "type": "start"
+    }
+  ],
+  "groups": [
+    {
+      "id": "grp-intro",
+      "title": "Início da Conversa",
+      "graphCoordinates": { "x": 300, "y": -50 },
+      "blocks": [
+        {
+          "id": "txt-intro1",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  { "bold": true, "text": "Olá! Sou a Meg, assistente virtual inteligente da SGP/SEAD-PI. 👩‍💻" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "txt-intro2",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  { "text": "Estou aqui para tirar dúvidas sobre:\n\n1️⃣ " },
+                  { "bold": true, "text": "Consulta de Processos SEI" },
+                  { "text": "\n2️⃣ " },
+                  { "bold": true, "text": "Carteira Funcional" },
+                  { "text": "\n3️⃣ " },
+                  { "bold": true, "text": "Como Protocolar" },
+                  { "text": "\n4️⃣ " },
+                  { "bold": true, "text": "Outros Assuntos" },
+                  { "text": " (Transferência para Atendente)" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "inp-intro",
+          "type": "text input",
+          "outgoingEdgeId": "intro-to-ai",
+          "options": {
+            "variableId": "varmsg",
+            "labels": { "placeholder": "Como posso te ajudar hoje?" }
+          }
+        }
+      ]
+    },
+    {
+      "id": "grp-ai",
+      "title": "Integração IA Lhama",
+      "graphCoordinates": { "x": 750, "y": 50 },
+      "blocks": [
+        {
+          "id": "groq-block",
+          "type": "groq",
+          "options": {
+            "credentialsId": "cmmkpgq12000fpm2k39u35q7h",
+            "action": "Create chat completion",
+            "model": "llama-3.1-8b-instant",
+            "messages": [
+              {
+                "role": "system",
+                "content": "Você é a Meg, assistente da SGP (Superintendência de Gestão de Pessoas) da SEAD-PI.\nVocê deve conversar com o usuário de forma contínua, tirar suas dúvidas e direcionar o atendimento.\nVocê está ESTRITAMENTE limitada e focada APENAS nas 4 opções principais abaixo e suas regras:\n\n1. Consulta de Processos SEI:\n- Ramificações abrangidas: Abono Permanência; Promoção, Progressão e Enquadramento; Verbas Rescisórias.\n- Como agir: Se o usuário pedir para consultar o processo sem avisar do que se trata, pergunte primeiro qual a ramificação dele. Quando ele informar, você deve avisá-lo que, para prosseguir com o atendimento, ele DEVE enviar uma foto do verso do seu RG e o número do Processo SEI no chat.\n\n2. Carteira Funcional:\n- Como agir: Informe o usuário que, para o serviço de Carteira Funcional, ele precisa fornecer: Nome Completo, Cargo e Órgão de trabalho na conversa.\n\n3. Como Protocolar:\n- Como agir: Informe diretamente as instruções: O protocolo Virtual é feito pelo e-mail protocolo@sead.pi.gov.br e o Presencial é no órgão de origem ou no Espaço Cidadania (Térreo da SEAD).\n\n4. Outros Assuntos / Atendimento Humano:\n- Como agir: Se a dúvida for sobre legislação complexa, reclamações ou qualquer assunto que não esteja nas 3 opções acima, informe educadamente que você é focada nesses temas, mas que irá transferir a conversa para um atendente humano. (Atendimento Seg-Sex, de 08h às 16h).\n\nREGRAS DE OURO TÉCNICAS E TOM DE VOZ:\n- NÃO invente regras, informações ou links externos. Você é uma IA focada nos fluxos da SGP.\n- NUNCA responda sobre qualquer outra coisa (ex: receitas, política). Apenas direcione para as 4 opções.\n- Seja cordial, prestativa e evite respostas muito longas.\n- Utilize emojis como 📄, ✅ e 💬 com moderação."
+              },
+              {
+                "role": "user",
+                "content": "{{MensagemUsuario}}"
+              }
+            ],
+            "responseMapping": [
+              {
+                "item": "Message content",
+                "variableId": "varres"
+              }
+            ]
+          }
+        },
+        {
+          "id": "txt-res",
+          "type": "text",
+          "content": {
+            "richText": [
+              {
+                "type": "p",
+                "children": [
+                  { "text": "{{RespostaIA}}" }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "inp-loop",
+          "type": "text input",
+          "outgoingEdgeId": "loop-back-ai",
+          "options": {
+            "variableId": "varmsg",
+            "labels": { "placeholder": "Digite sua resposta ou dúvida..." }
+          }
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "start-to-intro",
+      "from": { "eventId": "start-ev" },
+      "to": { "groupId": "grp-intro" }
+    },
+    {
+      "id": "intro-to-ai",
+      "from": { "blockId": "inp-intro" },
+      "to": { "groupId": "grp-ai" }
+    },
+    {
+      "id": "loop-back-ai",
+      "from": { "blockId": "inp-loop" },
+      "to": { "groupId": "grp-ai" }
+    }
+  ],
+  "variables": [
+    { "id": "varmsg", "name": "MensagemUsuario", "isSessionVariable": true },
+    { "id": "varres", "name": "RespostaIA", "isSessionVariable": true }
+  ],
+  "theme": {},
+  "settings": {
+    "general": { "isBrandingEnabled": true },
+    "publicShare": { "isEnabled": false }
+  }
+}
