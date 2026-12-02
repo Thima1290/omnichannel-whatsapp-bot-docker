@@ -100,6 +100,16 @@ A pasta `sgp-service/` traz um serviço em Python (FastAPI) que recebe as mensag
 
 Para ligar: no Chatwoot, crie um usuário/bot para o serviço e copie o *Access Token* do perfil para `CHATWOOT_TOKEN`; o número da conta aparece na URL (`/app/accounts/<N>/`) e vai em `CHATWOOT_CONTA`. Na Evolution API, ative a integração com o Chatwoot na instância de teste.
 
+### Subindo só o essencial
+
+Para um teste em máquina com pouca memória, dá para subir só o que o bot precisa (sem Typebot, Chatwoot, Mailpit e Stirling PDF):
+
+```bash
+docker compose up -d --build postgres redis evolution-api sgp-service
+```
+
+Se as portas 8080 ou 8090 já estiverem em uso, troque `EVOLUTION_PORTA` e `SGP_PORTA` no `.env`.
+
 ### Ligando o serviço ao WhatsApp
 
 1. Preencha `EVOLUTION_INSTANCE` e `EVOLUTION_API_KEY` no `.env` e rode `docker compose up -d --build`.

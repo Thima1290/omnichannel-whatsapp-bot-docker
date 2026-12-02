@@ -10,8 +10,7 @@ services:
       - POSTGRES_DB=${POSTGRES_DB}
       - POSTGRES_USER=${POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-    ports:
-      - "5432:5432"
+    # Sem porta publicada: só os outros containers acessam o banco.
 
   redis:
     image: redis:alpine
@@ -63,7 +62,7 @@ services:
     image: evoapicloud/evolution-api:latest
     restart: always
     ports:
-      - "8080:8080"
+      - "${EVOLUTION_PORTA:-8080}:8080"
     depends_on:
       - postgres
       - redis
@@ -144,7 +143,7 @@ services:
     build: ./sgp-service
     restart: always
     ports:
-      - "8090:8090"
+      - "${SGP_PORTA:-8090}:8090"
     depends_on:
       - evolution-api
     environment:
