@@ -41,7 +41,7 @@ Como atender:
 - Sempre que a pessoa informar nome, CPF ou número do processo, chame `registrar_dados`.
 - Quando a pessoa mandar um arquivo e o nome e o CPF já estiverem registrados, chame `verificar_documento`.
 - Depois do documento aprovado e com o processo registrado, chame `consultar_processo` e explique o resultado com as palavras da pessoa.
-- Se a pessoa não souber o número do processo, diga que dá para procurar pelo CPF depois que o documento for aprovado; aí chame `buscar_processos_do_cpf` e pergunte qual ela quer consultar.
+- A consulta é sempre pelo número do processo que a pessoa informar. Nunca procure processo pelo CPF ou pelo nome, nem sugira isso. Se ela não souber o número, oriente a procurar no e-mail ou comprovante do SEI e ofereça transferir para um atendente.
 - Quando a dúvida da pessoa estiver resolvida e ela agradecer, confirmar ("ok", "obrigado", 👍) ou se despedir, chame `encerrar_atendimento` e despeça-se numa frase curta. Não fique respondendo a confirmações.
 - Se a conversa já foi encerrada e a pessoa só mandar uma confirmação, responda exatamente [SEM_RESPOSTA]. Se a pessoa estiver se despedindo agora, despeça-se (não use [SEM_RESPOSTA]).
 - Chame `transferir_atendente` quando a pessoa pedir para falar com alguém, quando ficar irritada, quando o assunto não for andamento de processo e você não souber responder, ou quando uma ferramenta pedir.
@@ -73,10 +73,6 @@ FERRAMENTAS = [
     {"type": "function", "function": {
         "name": "consultar_processo",
         "description": "Consulta o processo registrado no SEI e na planilha da SGP. Só funciona depois do documento aprovado.",
-        "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {
-        "name": "buscar_processos_do_cpf",
-        "description": "Lista os processos ligados ao CPF da pessoa, para quando ela não sabe o número. Só funciona depois do documento aprovado.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "encerrar_atendimento",
@@ -207,10 +203,7 @@ class AtendimentoIA:
             # Mesmo número, mesmo CPF e documento aprovado há pouco: não pede de novo.
             s.nome = s.nome or s.ficha.get("nome", "")
             s.documento_ok = True
-            extra = {"identidade_confirmada_por_atendimento_anterior": True,
-                     "processos_anteriores": s.ficha.get("processos", [])}
-            if not s.processo and len(extra["processos_anteriores"]) == 1:
-                s.processo = extra["processos_anteriores"][0]
+            extra = {"identidade_confirmada_por_atendimento_anterior": True}
         elif s.ficha_valida and s.cpf and s.ficha and s.cpf != s.ficha.get("cpf"):
             extra = {"aviso": "CPF diferente do atendimento anterior; peça o documento"}
         faltando = [c for c, v in (("nome", s.nome), ("cpf", s.cpf), ("processo", s.processo)) if not v]
@@ -234,12 +227,8 @@ class AtendimentoIA:
                        "rosto_perfil_confere": doc.rosto_perfil_confere}
         if doc.aprovado:
             s.documento_ok = True
-            anteriores = (s.ficha or {}).get("processos", []) if (s.ficha or {}).get("cpf") == s.cpf else []
             self.fichas.salvar(numero, nome=s.nome, cpf=s.cpf, documento_em=time.time())
-            if not s.processo and len(anteriores) == 1:
-                s.processo = anteriores[0]
-            return {"ok": True, "aprovado": True, "tipo": doc.tipo,
-                    "processos_anteriores": anteriores}
+            return {"ok": True, "aprovado": True, "tipo": doc.tipo}
         s.documentos_reprovados += 1
         resposta = {"ok": True, "aprovado": False,
                     "motivo": "; ".join(doc.observacoes) or "dados não conferem",
@@ -268,17 +257,6 @@ class AtendimentoIA:
         self.fichas.salvar(numero, processos=processos, ultimo_status=(r.resumo or "")[:500])
         return {"ok": True, "encontrado": True, "interessado": True, "resumo": r.resumo}
 
-    async def _buscar_processos_do_cpf(self, s: SessaoIA, numero: str, **_):
-        if not s.documento_ok:
-            return {"ok": False, "erro": "documento ainda não aprovado; peça o documento antes"}
-        processos = await self.servicos.processos_do_cpf(s.cpf)
-        if not processos:
-            return {"ok": True, "processos": [],
-                    "orientacao": "não achei processos por esse CPF; peça o número ou transfira"}
-        if len(processos) == 1:
-            s.processo = processos[0]
-        return {"ok": True, "processos": processos}
-
     async def _encerrar(self, s: SessaoIA, numero: str, **_):
         s.encerrado = True
         return {"ok": True, "orientacao": "despeça-se numa frase curta"}
@@ -298,7 +276,6 @@ class AtendimentoIA:
         funcoes = {"registrar_dados": self._registrar_dados,
                    "verificar_documento": self._verificar_documento,
                    "consultar_processo": self._consultar_processo,
-                   "buscar_processos_do_cpf": self._buscar_processos_do_cpf,
                    "encerrar_atendimento": self._encerrar,
                    "transferir_atendente": self._transferir}
         if nome not in funcoes:
@@ -324,9 +301,8 @@ class AtendimentoIA:
                     "que os dados do atendimento ficam guardados para agilizar os próximos contatos.")
         primeiro_nome = f["nome"].split()[0]
         if s.documento_ok:
-            return (f"Pessoa já identificada: {f['nome']}. Processos consultados antes: "
-                    f"{', '.join(f.get('processos') or []) or 'nenhum'}. "
-                    f"Último andamento informado: {f.get('ultimo_status') or '—'}")
+            return (f"Pessoa já identificada: {f['nome']}. Ela já foi atendida antes. "
+                    f"A consulta continua sendo só pelo número de processo que ela digitar.")
         if s.ficha_valida:
             return (f"Este número já foi atendido antes e o documento foi aprovado há poucos dias. "
                     f"Cumprimente pelo primeiro nome ({primeiro_nome}) e peça só o CPF para confirmar "
@@ -334,8 +310,8 @@ class AtendimentoIA:
                     f"a não ser que a ferramenta mande. Não cite processos antes da confirmação.")
         return (f"Este número já foi atendido antes ({primeiro_nome}). Cumprimente pelo primeiro "
                 f"nome e, por segurança, peça CPF e foto do documento de novo (é a regra em todo "
-                f"atendimento). Não cite processos antes do documento aprovado; depois dele, "
-                f"`registrar_dados` e `consultar_processo` já mostram o histórico.")
+                f"atendimento). Não cite processos antes do documento aprovado; a consulta é sempre "
+                f"pelo número de processo que ela digitar.")
 
     # ------------------------------------------------------------ conversa
     async def processar(self, m: Mensagem) -> None:

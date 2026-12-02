@@ -175,12 +175,3 @@ async def repassar_atendente(numero: str, motivo: str, contexto: dict) -> None:
     except Exception:
         log.exception("falha ao repassar no Chatwoot")
 
-
-async def processos_do_cpf(cpf: str) -> list[str]:
-    """Processos da planilha ligados ao CPF (já verificado). Lista vazia se a planilha não estiver configurada."""
-    from . import planilha
-    try:
-        return planilha.processos_do_cpf(await planilha.linhas(), cpf)[:5]
-    except Exception:
-        log.exception("falha ao ler a planilha")
-        return []

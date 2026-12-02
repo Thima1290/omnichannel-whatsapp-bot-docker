@@ -248,23 +248,19 @@ def test_so_confirmacao():
     assert not so_confirmacao("ok, e o outro processo?")
 
 
-# ---------------------------------------------------------- busca por CPF
-def test_busca_processos_do_cpf_so_depois_do_documento():
+# ---------------------------------------------------------- busca só pelo número
+def test_nao_existe_busca_por_cpf():
+    from app.agente import FERRAMENTAS, PROMPT_SISTEMA
+    nomes = {f["function"]["name"] for f in FERRAMENTAS}
+    assert not any("cpf" in n for n in nomes)
+    assert "Nunca procure processo pelo CPF" in PROMPT_SISTEMA
+
+
+def test_ferramenta_desconhecida_nao_executa():
     sv = Servicos()
-    async def por_cpf(cpf):
-        return [PROC]
-    sv.processos_do_cpf = por_cpf
-    a, env, vistas = montar([
-        chamada("registrar_dados", nome="maria ficticia", cpf=CPF),
-        chamada("buscar_processos_do_cpf"),
-        texto("Preciso do documento primeiro."),
-        chamada("verificar_documento"),
-        chamada("buscar_processos_do_cpf"),
-        chamada("consultar_processo"),
-        texto("Achei."),
-    ], sv)
-    rodar(a, [txt("não sei o número"), DOC])
-    assert sv.consultas == [(PROC, "52998224725", "Maria Ficticia")]
+    a, env, vistas = montar([chamada("buscar_processos_do_cpf"), texto("Preciso do número do processo.")], sv)
+    rodar(a, [txt("não sei o número, procura pelo cpf")])
+    assert ultimo_tool(vistas)["ok"] is False and sv.consultas == []
 
 
 # ---------------------------------------------------------- ficha por número
