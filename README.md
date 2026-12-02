@@ -83,7 +83,7 @@ A pasta `sgp-service/` traz um serviço em Python (FastAPI) que recebe as mensag
 2. Pede a foto ou PDF de um documento com foto (RG, CNH ou CPF);
 3. Confere o documento com os dados informados e com a foto de perfil (indicador extra);
 4. Se a pessoa for interessada no processo, envia um resumo do andamento;
-5. Repassa para um atendente (Chatwoot) quando a pessoa pede, após 3 tentativas com erro, ou quando não for possível confirmar a identidade.
+5. Repassa para um atendente (Chatwoot) quando a pessoa pede, após 3 tentativas com erro, quando não for possível confirmar a identidade ou quando o SEI estiver fora do ar.
 
 **Verificação do documento** (`sgp-service/app/documento.py`): a foto ou a primeira página do PDF é lida por um modelo com visão do Groq (plano gratuito, chave em `GROQ_API_KEY`), que devolve nome, CPF e tipo do documento. O nome precisa bater no primeiro e no último sobrenome e o CPF precisa ser idêntico. A foto de perfil do WhatsApp é comparada com o rosto do documento usando OpenCV (YuNet + SFace, rodando no servidor); esse resultado é só um indicador e vai junto no repasse ao atendente, sem reprovar a pessoa sozinho.
 
@@ -96,7 +96,9 @@ A pasta `sgp-service/` traz um serviço em Python (FastAPI) que recebe as mensag
 
 > ⚠️ Este repositório é público: nunca versione planilha, `credentials.json`, `.env` ou dados de servidores. Os testes usam só dados fictícios.
 
-> O repasse ao Chatwoot ainda é de demonstração (`sgp-service/app/integracoes.py`) e será feito no passo 4.
+**Repasse para atendente** (`sgp-service/app/chatwoot.py`): a Evolution API espelha as conversas no Chatwoot. No repasse, o serviço acha a conversa da pessoa, escreve uma **nota privada** com o resumo da triagem (nome, CPF mascarado, processo, motivo e resultado da conferência do documento), coloca a etiqueta `atendimento-humano` e deixa a conversa aberta na fila. Depois disso o bot fica em silêncio por 12 horas (`HORAS_SILENCIO_APOS_REPASSE`) ou até a pessoa digitar *menu*.
+
+Para ligar: no Chatwoot, crie um usuário/bot para o serviço e copie o *Access Token* do perfil para `CHATWOOT_TOKEN`; o número da conta aparece na URL (`/app/accounts/<N>/`) e vai em `CHATWOOT_CONTA`. Na Evolution API, ative a integração com o Chatwoot na instância de teste.
 
 ### Ligando o serviço ao WhatsApp
 

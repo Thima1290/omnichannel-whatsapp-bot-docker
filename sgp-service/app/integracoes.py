@@ -6,7 +6,7 @@ testado no WhatsApp de ponta a ponta.
 
 - Passo 2: `verificar_documento`  (feito: leitura com IA do Groq + comparação de rosto)
 - Passo 3: `consultar_processo`   (feito: API do SEI + planilha do Google Sheets)
-- Passo 4: `repassar_atendente`   (abrir conversa no Chatwoot)
+- Passo 4: `repassar_atendente`   (feito: nota privada + etiqueta no Chatwoot)
 """
 import logging
 from dataclasses import dataclass, field
@@ -138,5 +138,9 @@ async def consultar_processo(numero_processo: str, cpf: str) -> ResultadoProcess
 
 
 async def repassar_atendente(numero: str, motivo: str, contexto: dict) -> None:
-    # TODO passo 4: abrir/atribuir conversa no Chatwoot com o resumo da triagem.
-    return None
+    from .chatwoot import chatwoot
+    log.info("repasse para atendente: %s", motivo)
+    try:
+        await chatwoot.repassar(numero, motivo, contexto)
+    except Exception:
+        log.exception("falha ao repassar no Chatwoot")

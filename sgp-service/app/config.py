@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     # Chatwoot (repasse para atendente humano) — usado no passo 4
     chatwoot_url: str = "http://chatwoot-web:3000"
     chatwoot_token: str = ""
+    chatwoot_conta: str = "1"
+
+    # Depois de repassar, o bot fica quieto por este tempo (o atendente assume).
+    horas_silencio_apos_repasse: int = 12
 
     # Leitura do documento (Groq, plano gratuito)
     groq_api_key: str = ""

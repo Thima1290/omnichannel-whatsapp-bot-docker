@@ -3,6 +3,7 @@
 O estado de cada pessoa fica em memória (suficiente para o protótipo; trocar
 por Redis antes de produção para não perder conversas ao reiniciar).
 """
+import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Awaitable, Callable
@@ -31,6 +32,7 @@ class Sessao:
     cpf: str = ""
     processo: str = ""
     tentativas: int = 0
+    repassado_em: float = 0.0
     dados: dict = field(default_factory=dict)
 
 
@@ -84,6 +86,7 @@ class Atendimento:
             "nome": s.nome, "cpf": cpf_util.mascarar(s.cpf), "processo": s.processo,
             "etapa": s.etapa.value, **s.dados})
         s.etapa = Etapa.ATENDENTE
+        s.repassado_em = time.time()
 
     async def _falhou(self, s: Sessao, numero: str, texto: str, motivo: str):
         s.tentativas += 1
@@ -99,7 +102,9 @@ class Atendimento:
         if texto_min in PALAVRAS_REINICIO:
             s = self.sessoes[m.numero] = Sessao()
         if s.etapa == Etapa.ATENDENTE:
-            return
+            if time.time() - s.repassado_em < settings.horas_silencio_apos_repasse * 3600:
+                return
+            s = self.sessoes[m.numero] = Sessao()   # passou o prazo: bot volta a atender
         if texto_min in PALAVRAS_ATENDENTE:
             await self._repassar(s, m.numero, "pedido da pessoa")
             return
