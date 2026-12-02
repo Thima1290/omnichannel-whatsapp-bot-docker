@@ -41,6 +41,15 @@ def _transport(estado):
                 {"DocumentoFormatado": "2", "Descricao": "Despacho",
                  "AndamentoGeracao": {"DataHora": "2026-03-05T10:20:00", "Unidade": {"Sigla": "SGP"}}},
             ]})
+        if req.url.path.endswith("/procedimentos/consulta") and estado.get("consulta"):
+            if req.url.params["protocolo_procedimento"] != PROC:
+                return httpx.Response(422)
+            return httpx.Response(200, json={
+                "ProcedimentoFormatado": PROC, "TipoProcedimento": {"Nome": "Pessoal: Indenização"},
+                "UltimoAndamento": {"Descricao": "Processo remetido pela unidade SGP",
+                                    "DataHora": "20/11/2026 15:10:00", "Unidade": {"Sigla": "SGP"}},
+                "UnidadesProcedimentoAberto": [{"Unidade": {"Sigla": "SEFAZ-PAG"}}],
+                "Interessados": [{"Nome": "JOSE FICTICIO DA SILVA", "Sigla": "111.444.777-35"}]})
         if req.url.path.endswith("/documentos/baixar"):
             texto = "CPF: 529.982.247-25" if req.url.params["protocolo_documento"] == "1" else "despacho"
             return httpx.Response(200, text=texto)
@@ -104,3 +113,24 @@ def test_sei_fora_do_ar(monkeypatch):
     monkeypatch.setattr(settings, "sei_usuario", "")
     r = _consultar(monkeypatch, [])
     assert r.erro
+
+
+def test_consulta_com_interessados_do_sei(sei_falso, monkeypatch):
+    _cliente, estado = sei_falso
+    estado["consulta"] = True
+    r = _consultar(monkeypatch, [], cpf="11144477735")   # CPF está como sigla do interessado
+    assert r.cpf_e_interessado
+    assert "Tipo: Pessoal: Indenização" in r.resumo
+    assert "Processo remetido pela unidade SGP em 20/11/2026" in r.resumo
+    assert "Está atualmente em: SEFAZ-PAG" in r.resumo
+
+
+def test_interessado_pelo_nome(sei_falso, monkeypatch):
+    _cliente, estado = sei_falso
+    estado["consulta"] = True
+
+    async def falso():
+        return []
+    monkeypatch.setattr(planilha, "linhas", falso)
+    r = asyncio.run(integracoes.consultar_processo(PROC, "22233344405", "Jose Ficticio Silva"))
+    assert r.cpf_e_interessado

@@ -4,6 +4,8 @@ Endpoints usados:
 - POST /v1/orgaos/usuarios/login                      -> token (vale até a meia-noite)
 - GET  /v1/unidades/{id}/procedimentos/documentos     -> documentos do processo
 - GET  /v1/unidades/{id}/documentos/baixar            -> conteúdo (HTML) de um documento
+- GET  /v1/unidades/{id}/procedimentos/consulta       -> tipo, interessados, último andamento
+                                                         e unidades onde o processo está aberto
 
 O token é guardado em memória e renovado sozinho quando o SEI recusa.
 """
@@ -52,6 +54,30 @@ def _data(d: dict) -> str:
 def _unidade(d: dict) -> str:
     u = (d.get("AndamentoGeracao") or {}).get("Unidade") or d.get("UnidadeGeradora") or {}
     return u.get("Sigla") or u.get("Descricao") or "" if isinstance(u, dict) else str(u)
+
+
+@dataclass
+class Consulta:
+    numero: str
+    tipo: str = ""
+    especificacao: str = ""
+    ultimo_andamento: str = ""
+    data_ultimo_andamento: str = ""
+    unidade_ultimo_andamento: str = ""
+    unidades_abertas: list[str] = field(default_factory=list)
+    interessados: list[dict] = field(default_factory=list)   # {"nome", "sigla"}
+
+
+def _sigla(u) -> str:
+    if isinstance(u, dict):
+        return u.get("Sigla") or u.get("Descricao") or ""
+    return str(u or "")
+
+
+def _lista(v) -> list:
+    if v is None:
+        return []
+    return v if isinstance(v, list) else [v]
 
 
 class ClienteSEI:
@@ -111,6 +137,31 @@ class ClienteSEI:
                       tipo=str(d.get("Descricao") or (d.get("Serie") or {}).get("Nome", "")),
                       data=_data(d), unidade=_unidade(d))
             for d in docs])
+
+    async def consultar(self, numero: str) -> Consulta | None:
+        """Dados gerais do processo: interessados, último andamento, onde está aberto."""
+        r = await self._get(f"/v1/unidades/{settings.sei_id_unidade}/procedimentos/consulta", {
+            "protocolo_procedimento": numero, "sinal_interessados": "S",
+            "sinal_ultimo_andamento": "S", "sinal_unidades_procedimento_aberto": "S"})
+        if r.status_code in (404, 422):
+            return None
+        if r.status_code != 200:
+            raise ErroSEI(f"erro ao consultar processo ({r.status_code})")
+        d = r.json()
+        ult = d.get("UltimoAndamento") or {}
+        tipo = d.get("TipoProcedimento") or {}
+        return Consulta(
+            numero=d.get("ProcedimentoFormatado") or numero,
+            tipo=(tipo.get("Nome") if isinstance(tipo, dict) else str(tipo)) or "",
+            especificacao=d.get("Especificacao") or "",
+            ultimo_andamento=ult.get("Descricao") or ult.get("Tarefa") or "",
+            data_ultimo_andamento=ult.get("DataHora") or "",
+            unidade_ultimo_andamento=_sigla(ult.get("Unidade")),
+            unidades_abertas=[_sigla(u.get("Unidade")) for u in _lista(d.get("UnidadesProcedimentoAberto"))
+                              if isinstance(u, dict) and u.get("Unidade")],
+            interessados=[{"nome": i.get("Nome", ""), "sigla": i.get("Sigla", "")}
+                          for i in _lista(d.get("Interessados")) if isinstance(i, dict)],
+        )
 
     async def conteudo(self, protocolo_documento: str) -> str:
         r = await self._get(f"/v1/unidades/{settings.sei_id_unidade}/documentos/baixar",

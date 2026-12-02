@@ -72,6 +72,19 @@ async def verificar_documento(arquivo: bytes, mimetype: str, nome: str, cpf: str
     return r
 
 
+def interessado_confere(consulta, cpf: str, nome: str) -> bool:
+    """O SEI costuma guardar o CPF do interessado na sigla; senão, compara o nome."""
+    import re
+    from .documento import nomes_conferem
+    c = re.sub(r"\D", "", cpf)
+    for i in (consulta.interessados if consulta else []):
+        if re.sub(r"\D", "", i.get("sigla", "")) == c:
+            return True
+        if nome and nomes_conferem(nome, i.get("nome", "")):
+            return True
+    return False
+
+
 def _formatar_data(valor: str) -> str:
     """2026-03-05T10:20:00 -> 05/03/2026; mantém outros formatos como vieram."""
     import re
@@ -79,14 +92,25 @@ def _formatar_data(valor: str) -> str:
     return f"{m[3]}/{m[2]}/{m[1]}" if m else (valor or "").split(" ")[0]
 
 
-def montar_resumo(numero: str, proc, linha: dict | None) -> str:
+def montar_resumo(numero: str, proc, linha: dict | None, consulta=None) -> str:
     partes = [f"📄 *Processo {numero}*"]
-    if proc and proc.ultimo:
+    if consulta and consulta.tipo:
+        partes.append(f"• Tipo: {consulta.tipo}")
+    if consulta and consulta.ultimo_andamento:
+        partes.append(f"• Último andamento: {consulta.ultimo_andamento}"
+                      + (f" em {_formatar_data(consulta.data_ultimo_andamento)}"
+                         if consulta.data_ultimo_andamento else ""))
+        if consulta.unidades_abertas:
+            partes.append(f"• Está atualmente em: {', '.join(consulta.unidades_abertas)}")
+        elif consulta.unidade_ultimo_andamento:
+            partes.append(f"• Unidade: {consulta.unidade_ultimo_andamento}")
+    elif proc and proc.ultimo:
         u = proc.ultimo
         partes.append(f"• Último andamento: {u.tipo or 'documento'}"
                       + (f" em {_formatar_data(u.data)}" if u.data else ""))
         if u.unidade:
             partes.append(f"• Unidade: {u.unidade}")
+    if proc and proc.documentos:
         partes.append(f"• Documentos no processo: {len(proc.documentos)}")
     if linha:
         if linha.get("valor"):
@@ -102,7 +126,7 @@ def montar_resumo(numero: str, proc, linha: dict | None) -> str:
     return "\n".join(partes)
 
 
-async def consultar_processo(numero_processo: str, cpf: str) -> ResultadoProcesso:
+async def consultar_processo(numero_processo: str, cpf: str, nome: str = "") -> ResultadoProcesso:
     from . import planilha
     from .sei import ErroSEI, sei
 
@@ -113,18 +137,24 @@ async def consultar_processo(numero_processo: str, cpf: str) -> ResultadoProcess
         linhas = []
     linha = planilha.buscar(linhas, numero_processo, cpf)
 
+    consulta, proc, falhou = None, None, False
+    try:
+        consulta = await sei.consultar(numero_processo)
+    except Exception:
+        log.exception("falha na consulta do processo no SEI")
+        falhou = True
     try:
         proc = await sei.processo(numero_processo)
-    except (ErroSEI, Exception):
-        log.exception("falha ao consultar o SEI")
-        if not linha:
-            return ResultadoProcesso(encontrado=False, erro=True)
-        proc = None
+    except Exception:
+        log.exception("falha ao listar documentos no SEI")
+        falhou = True
 
-    if not proc and not planilha.processo_existe(linhas, numero_processo):
+    if falhou and not (consulta or proc or linha):
+        return ResultadoProcesso(encontrado=False, erro=True)
+    if not (consulta or proc) and not planilha.processo_existe(linhas, numero_processo):
         return ResultadoProcesso(encontrado=False)
 
-    interessado = linha is not None
+    interessado = linha is not None or interessado_confere(consulta, cpf, nome)
     if not interessado and proc:
         try:
             interessado = await sei.cpf_aparece(proc, cpf)
@@ -134,7 +164,7 @@ async def consultar_processo(numero_processo: str, cpf: str) -> ResultadoProcess
         return ResultadoProcesso(encontrado=True, cpf_e_interessado=False)
 
     return ResultadoProcesso(encontrado=True, cpf_e_interessado=True,
-                             resumo=montar_resumo(numero_processo, proc, linha))
+                             resumo=montar_resumo(numero_processo, proc, linha, consulta))
 
 
 async def repassar_atendente(numero: str, motivo: str, contexto: dict) -> None:

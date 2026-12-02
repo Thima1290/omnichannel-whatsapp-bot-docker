@@ -44,7 +44,7 @@ class Falso:
         return integracoes.ResultadoDocumento(legivel=True, nome_confere=self.doc_ok,
                                               cpf_confere=True, observacoes=["nome diferente"])
 
-    async def consultar_processo(self, numero, c):
+    async def consultar_processo(self, numero, c, nome=""):
         return integracoes.ResultadoProcesso(True, self.interessado, f"Resumo {numero}")
 
     async def repassar_atendente(self, numero, motivo, ctx):
@@ -112,7 +112,7 @@ def test_pedir_atendente_e_menu():
 def test_sei_fora_repassa():
     f = Falso()
 
-    async def erro(numero, c):
+    async def erro(numero, c, nome=""):
         return integracoes.ResultadoProcesso(False, erro=True)
     f.consultar_processo = erro
     s, env = rodar(f, [txt("oi"), txt("maria da silva"), txt(CPF_OK),

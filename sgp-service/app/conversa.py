@@ -157,7 +157,7 @@ class Atendimento:
             return
 
         await self.enviar(m.numero, TXT["consultando"])
-        proc = await self.servicos.consultar_processo(s.processo, s.cpf)
+        proc = await self.servicos.consultar_processo(s.processo, s.cpf, s.nome)
         if proc.erro:
             await self._repassar(s, m.numero, "falha ao consultar SEI", TXT["sistema_fora"])
             return
