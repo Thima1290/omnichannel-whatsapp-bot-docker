@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # Modelo com visão do Groq (o Llama 4 Scout foi desativado em 17/07/2026)
     groq_modelo_visao: str = "qwen/qwen3.8-27b"
 
+    # Segredo do webhook: a Evolution chama /webhook/evolution?token=ESTE_VALOR.
+    # Vazio = aceita sem token (só para testes locais).
+    webhook_token: str = ""
+
     # Atendimento: "agente" (IA conversa e usa ferramentas) ou "roteiro" (perguntas fixas)
     modo_atendimento: str = "agente"
     groq_modelo_chat: str = "qwen/qwen3.8-27b"

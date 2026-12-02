@@ -34,9 +34,13 @@ def para_imagem(arquivo: bytes, mimetype: str) -> np.ndarray | None:
     if "pdf" in (mimetype or "") or arquivo[:4] == b"%PDF":
         import pypdfium2 as pdfium
         pagina = pdfium.PdfDocument(arquivo)[0]
-        rgb = pagina.render(scale=2).to_numpy()
+        largura, altura = pagina.get_size()
+        escala = min(2.0, 3000 / max(largura, altura, 1))   # página gigante não estoura a memória
+        rgb = pagina.render(scale=escala).to_numpy()
         return cv2.cvtColor(rgb[:, :, :3], cv2.COLOR_RGB2BGR)
     img = cv2.imdecode(np.frombuffer(arquivo, np.uint8), cv2.IMREAD_COLOR)
+    if img is not None and img.shape[0] * img.shape[1] > 50_000_000:
+        return None          # imagem absurda (ex.: "bomba" de pixels): recusa
     return img
 
 

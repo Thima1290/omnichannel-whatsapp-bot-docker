@@ -37,7 +37,17 @@ async def foto_perfil(numero: str) -> bytes | None:
         r = await c.post(_url("chat/fetchProfilePictureUrl"), headers=_headers(),
                          json={"number": numero})
         url = r.json().get("profilePictureUrl") if r.is_success else None
-        if not url:
+        if not url or not _url_whatsapp(url):
             return None
         img = await c.get(url)
-        return img.content if img.is_success else None
+        if not img.is_success or len(img.content) > 5 * 1024 * 1024:
+            return None
+        return img.content
+
+
+def _url_whatsapp(url: str) -> bool:
+    """Só baixa foto de perfil dos servidores do WhatsApp (evita o serviço buscar endereços internos)."""
+    from urllib.parse import urlparse
+    u = urlparse(url)
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and (host == "whatsapp.net" or host.endswith(".whatsapp.net"))

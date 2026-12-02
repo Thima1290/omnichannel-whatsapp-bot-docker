@@ -1,10 +1,11 @@
 """Serviço SGP: recebe os webhooks da Evolution API e conduz o atendimento."""
 import asyncio
+import hmac
 import logging
 import time
 from collections import OrderedDict, defaultdict, deque
 
-from fastapi import BackgroundTasks, FastAPI, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 
 from . import evolution
 from .agente import AtendimentoIA
@@ -78,9 +79,25 @@ async def _processar(m):
         log.exception("erro ao processar mensagem de %s", m.numero[-4:])
 
 
+if not settings.webhook_token:
+    log.warning("WEBHOOK_TOKEN vazio: qualquer um que alcance esta porta pode simular mensagens")
+
+
+def token_ok(recebido: str | None) -> bool:
+    if not settings.webhook_token:
+        return True
+    return hmac.compare_digest((recebido or "").encode(), settings.webhook_token.encode())
+
+
 @app.post("/webhook/evolution")
 async def webhook(request: Request, tarefas: BackgroundTasks):
-    m = extrair(await request.json())
+    if not token_ok(request.query_params.get("token") or request.headers.get("x-webhook-token")):
+        raise HTTPException(status_code=401, detail="token inválido")
+    try:
+        payload = await request.json()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="json inválido")
+    m = extrair(payload) if isinstance(payload, dict) else None
     if m and not ja_visto(m.id) and not antiga(m):
         # Responde rápido à Evolution e processa em segundo plano.
         tarefas.add_task(_processar, m)
