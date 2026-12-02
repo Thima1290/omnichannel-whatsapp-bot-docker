@@ -43,7 +43,7 @@ Como atender:
 - Depois do documento aprovado e com o processo registrado, chame `consultar_processo` e explique o resultado com as palavras da pessoa.
 - Se a pessoa não souber o número do processo, diga que dá para procurar pelo CPF depois que o documento for aprovado; aí chame `buscar_processos_do_cpf` e pergunte qual ela quer consultar.
 - Quando a dúvida da pessoa estiver resolvida e ela agradecer, confirmar ("ok", "obrigado", 👍) ou se despedir, chame `encerrar_atendimento` e despeça-se numa frase curta. Não fique respondendo a confirmações.
-- Se a mensagem for só uma confirmação e não houver nada pendente, responda exatamente [SEM_RESPOSTA].
+- Se a conversa já foi encerrada e a pessoa só mandar uma confirmação, responda exatamente [SEM_RESPOSTA]. Se a pessoa estiver se despedindo agora, despeça-se (não use [SEM_RESPOSTA]).
 - Chame `transferir_atendente` quando a pessoa pedir para falar com alguém, quando ficar irritada, quando o assunto não for andamento de processo e você não souber responder, ou quando uma ferramenta pedir.
 
 Regras que você nunca quebra:
@@ -92,6 +92,8 @@ FERRAMENTAS = [
 
 MSG_LIMITE_IA = ("Estou recebendo muitas mensagens agora. "
                  "Pode me mandar sua mensagem de novo daqui a um minuto?")
+
+MSG_DESPEDIDA = "Por nada! Se precisar, é só chamar por aqui. 👋"
 
 MSG_FALHA_IA = ("Desculpe, tive um problema para continuar o atendimento agora. "
                 "Vou passar sua conversa para a equipe da SGP, que vai te responder por aqui.")
@@ -346,7 +348,7 @@ class AtendimentoIA:
             s = self.sessoes[m.numero] = self._nova_sessao(m.numero)
         if s.encerrado and not m.tipo_midia and so_confirmacao(m.texto):
             return                      # "ok", "obrigado" depois da despedida: não responde
-        s.encerrado = False
+        estava_encerrado, s.encerrado = s.encerrado, False
         self.fichas.salvar(m.numero, ultimo_contato=time.time())
         self.fichas.limpar_de_vez_em_quando()
 
@@ -371,7 +373,10 @@ class AtendimentoIA:
                                     if k in ("role", "content", "tool_calls")} | {"role": "assistant"})
                 if not chamadas:
                     texto = _limpar_resposta(resposta.get("content") or "")
-                    if "SEM_RESPOSTA" in texto:
+                    if "SEM_RESPOSTA" in texto or not texto:
+                        # Só fica calada se a conversa já tinha acabado antes desta mensagem.
+                        if s.encerrado and not estava_encerrado:
+                            await self.enviar(m.numero, MSG_DESPEDIDA)
                         return
                     if texto:
                         await self.enviar(m.numero, texto)

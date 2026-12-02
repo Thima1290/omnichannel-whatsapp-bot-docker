@@ -21,6 +21,13 @@ class Fichas:
         if caminho != ":memory:":
             os.makedirs(os.path.dirname(caminho) or ".", exist_ok=True)
         self._db = sqlite3.connect(caminho, check_same_thread=False)
+        if caminho != ":memory:":
+            # Dados pessoais: só o dono (root no servidor) lê.
+            try:
+                os.chmod(os.path.dirname(caminho) or ".", 0o700)
+                os.chmod(caminho, 0o600)
+            except OSError:
+                pass
         self._trava = threading.Lock()
         self._limpeza = 0.0
         with self._trava, self._db:

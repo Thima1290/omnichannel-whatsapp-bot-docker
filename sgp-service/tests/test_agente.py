@@ -318,3 +318,10 @@ def test_fichas_antigas_sao_apagadas():
     f.salvar("2", ultimo_contato=__import__("time").time())
     assert f.apagar_antigas(180) == 1
     assert f.carregar("1") is None and f.carregar("2")
+
+
+def test_despedida_da_pessoa_recebe_resposta_na_hora():
+    from app.agente import MSG_DESPEDIDA
+    a, env, _ = montar([chamada("encerrar_atendimento"), texto("[SEM_RESPOSTA]")], Servicos())
+    rodar(a, [txt("não preciso de nada, obrigado, tchau"), txt("obrigado")])
+    assert env == [MSG_DESPEDIDA]
