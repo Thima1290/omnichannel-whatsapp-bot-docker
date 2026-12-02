@@ -4,6 +4,8 @@ O foco são as travas: a IA não consegue consultar processo sem documento
 aprovado, nem trocar o CPF usado na consulta.
 """
 import asyncio
+
+import pytest
 import json
 
 from app import integracoes
@@ -179,3 +181,34 @@ def test_falha_da_ia_transfere():
 
 def test_limpa_raciocinio():
     assert _limpar_resposta("<think>hmm</think>\nOlá!") == "Olá!"
+
+
+def test_groq_envia_max_tokens_e_trata_limite(monkeypatch):
+    import httpx
+    from app import agente
+    corpos = []
+
+    def handler(req):
+        corpos.append(json.loads(req.content))
+        return httpx.Response(429, headers={"retry-after": "60"}, text="rate limit")
+
+    with pytest.raises(agente.LimiteIA):
+        asyncio.run(agente.chamar_groq([{"role": "user", "content": "oi"}],
+                                       transport=httpx.MockTransport(handler)))
+    assert corpos[0]["max_tokens"] == agente.settings.groq_max_tokens
+
+
+def test_limite_ia_responde_sem_transferir():
+    from app import agente
+    enviados = []
+
+    async def enviar(n, t):
+        enviados.append(t)
+
+    async def llm(_):
+        raise agente.LimiteIA("429")
+
+    at = agente.AtendimentoIA(enviar, None, None, llm=llm)
+    msg = Mensagem(numero=NUM, id="x", nome_perfil="", texto="oi")
+    asyncio.run(at.processar(msg))
+    assert enviados == [agente.MSG_LIMITE_IA]

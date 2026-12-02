@@ -11,6 +11,7 @@ executa. As travas de segurança ficam aqui, não no prompt:
   consegue "dizer" que o documento confere.
 - Depois de 3 documentos reprovados, o código repassa para um atendente sozinho.
 """
+import asyncio
 import json
 import logging
 import re
@@ -77,6 +78,9 @@ FERRAMENTAS = [
         }, "required": ["motivo"]}}},
 ]
 
+MSG_LIMITE_IA = ("Estou recebendo muitas mensagens agora. "
+                 "Pode me mandar sua mensagem de novo daqui a um minuto?")
+
 MSG_FALHA_IA = ("Desculpe, tive um problema para continuar o atendimento agora. "
                 "Vou passar sua conversa para a equipe da SGP, que vai te responder por aqui.")
 
@@ -102,14 +106,33 @@ def _limpar_resposta(texto: str) -> str:
 
 async def chamar_groq(mensagens: list[dict], transport=None) -> dict:
     """Uma chamada ao modelo de conversa. Devolve a mensagem do assistente."""
+    corpo = {"model": settings.groq_modelo_chat, "temperature": 0.3,
+             "max_tokens": settings.groq_max_tokens,
+             "messages": mensagens, "tools": FERRAMENTAS, "tool_choice": "auto"}
     async with httpx.AsyncClient(timeout=60, transport=transport) as c:
-        r = await c.post("https://api.groq.com/openai/v1/chat/completions",
-                         headers={"Authorization": f"Bearer {settings.groq_api_key}"},
-                         json={"model": settings.groq_modelo_chat, "temperature": 0.3,
-                               "messages": mensagens, "tools": FERRAMENTAS,
-                               "tool_choice": "auto"})
+        for tentativa in range(2):
+            r = await c.post("https://api.groq.com/openai/v1/chat/completions",
+                             headers={"Authorization": f"Bearer {settings.groq_api_key}"},
+                             json=corpo)
+            if r.status_code != 429:
+                break
+            espera = _segundos(r.headers.get("retry-after"))
+            if tentativa == 1 or espera is None or espera > 10:
+                raise LimiteIA(r.text[:200])
+            await asyncio.sleep(espera)
         r.raise_for_status()
     return r.json()["choices"][0]["message"]
+
+
+class LimiteIA(Exception):
+    """O Groq recusou por limite de uso (HTTP 429)."""
+
+
+def _segundos(valor) -> float | None:
+    try:
+        return max(0.0, float(valor))
+    except (TypeError, ValueError):
+        return None
 
 
 class AtendimentoIA:
@@ -252,6 +275,9 @@ class AtendimentoIA:
                     s.historico.append({"role": "tool", "tool_call_id": ch["id"],
                                         "content": json.dumps(resultado, ensure_ascii=False)})
             raise RuntimeError("muitas chamadas de ferramenta seguidas")
+        except LimiteIA as e:
+            log.warning("limite do Groq atingido: %s", e)
+            await self.enviar(m.numero, MSG_LIMITE_IA)
         except Exception:
             log.exception("falha no atendimento por IA de ...%s", m.numero[-4:])
             await self.enviar(m.numero, MSG_FALHA_IA)

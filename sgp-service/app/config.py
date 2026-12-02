@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # Atendimento: "agente" (IA conversa e usa ferramentas) ou "roteiro" (perguntas fixas)
     modo_atendimento: str = "agente"
     groq_modelo_chat: str = "qwen/qwen3.8-27b"
+    # Plano gratuito: ~1000 tokens de saída/min. Sem limite, o Groq recusa com 429.
+    groq_max_tokens: int = 400
     historico_max: int = 30   # mensagens da conversa enviadas à IA a cada vez
 
     # Comparação de rosto (OpenCV). 0.363 é o limite sugerido pelo modelo SFace.

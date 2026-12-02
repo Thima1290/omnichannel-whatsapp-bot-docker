@@ -59,6 +59,7 @@ async def ler_documento(img: np.ndarray) -> dict:
     corpo = {
         "model": settings.groq_modelo_visao,
         "temperature": 0,
+        "max_tokens": settings.groq_max_tokens,
         "response_format": {"type": "json_object"},
         "messages": [{"role": "user", "content": [
             {"type": "text", "text": PROMPT},
