@@ -10,8 +10,7 @@ services:
       - POSTGRES_DB=${POSTGRES_DB}
       - POSTGRES_USER=${POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
-    ports:
-      - "5432:5432"
+    # Sem porta publicada: só os outros containers acessam o banco.
 
   redis:
     image: redis:alpine
@@ -63,7 +62,7 @@ services:
     image: evoapicloud/evolution-api:latest
     restart: always
     ports:
-      - "8080:8080"
+      - "${EVOLUTION_PORTA:-8080}:8080"
     depends_on:
       - postgres
       - redis
@@ -139,6 +138,40 @@ services:
       - ./stirling-data/trainingData:/usr/share/tessdata # Onde ficam as linguagens do OCR
       - ./stirling-data/configs:/configs
     restart: unless-stopped
+
+  sgp-service:
+    build: ./sgp-service
+    restart: always
+    ports:
+      - "${SGP_PORTA:-8090}:8090"
+    depends_on:
+      - evolution-api
+    environment:
+      - EVOLUTION_URL=http://evolution-api:8080
+      - EVOLUTION_API_KEY=${EVOLUTION_API_KEY}
+      - EVOLUTION_INSTANCE=${EVOLUTION_INSTANCE}
+      - CHATWOOT_URL=http://chatwoot-web:3000
+      - CHATWOOT_TOKEN=${CHATWOOT_TOKEN}
+      - CHATWOOT_CONTA=${CHATWOOT_CONTA}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - GROQ_MODELO_VISAO=${GROQ_MODELO_VISAO}
+      - MODO_ATENDIMENTO=${MODO_ATENDIMENTO:-agente}
+      - GROQ_MODELO_CHAT=${GROQ_MODELO_CHAT:-qwen/qwen3.8-27b}
+      - GROQ_MAX_TOKENS=${GROQ_MAX_TOKENS:-400}
+      - MAX_RESPOSTAS_10MIN=${MAX_RESPOSTAS_10MIN:-12}
+      - WEBHOOK_TOKEN=${WEBHOOK_TOKEN:-}
+      - DIAS_VALIDADE_DOCUMENTO=${DIAS_VALIDADE_DOCUMENTO:-0}
+      - DIAS_GUARDAR_FICHA=${DIAS_GUARDAR_FICHA:-180}
+      - SEI_USUARIO=${SEI_USUARIO}
+      - SEI_SENHA=${SEI_SENHA}
+      - SEI_ORGAO=${SEI_ORGAO}
+      - SEI_ID_UNIDADE=${SEI_ID_UNIDADE}
+      - SHEETS_ID=${SHEETS_ID}
+      - SHEETS_ABA=${SHEETS_ABA}
+    volumes:
+      # credentials.json da conta de serviço do Google (fora do Git)
+      - ./credenciais:/srv/credenciais:ro
+      - ./dados:/srv/dados
 
 volumes:
   db_data:
