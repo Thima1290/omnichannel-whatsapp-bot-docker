@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     # Modelo com visão do Groq (o Llama 4 Scout foi desativado em 17/07/2026)
     groq_modelo_visao: str = "qwen/qwen3.8-27b"
 
-    # Segredo do webhook: a Evolution chama /webhook/evolution?token=ESTE_VALOR.
+    # Segredo do webhook: a Evolution manda no header x-webhook-token (ou ?token=, que aparece nos logs).
     # Vazio = aceita sem token (só para testes locais).
     webhook_token: str = ""
 

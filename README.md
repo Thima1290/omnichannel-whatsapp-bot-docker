@@ -118,9 +118,10 @@ Se as portas 8080 ou 8090 já estiverem em uso, troque `EVOLUTION_PORTA` e `SGP_
    ```bash
    curl -X POST http://localhost:8080/webhook/set/$EVOLUTION_INSTANCE \
      -H "apikey: $EVOLUTION_API_KEY" -H "Content-Type: application/json" \
-     -d '{"webhook":{"enabled":true,"url":"http://sgp-service:8090/webhook/evolution?token=SEU_WEBHOOK_TOKEN","events":["MESSAGES_UPSERT"]}}'
+     -d '{"webhook":{"enabled":true,"url":"http://sgp-service:8090/webhook/evolution","headers":{"x-webhook-token":"SEU_WEBHOOK_TOKEN"},"events":["MESSAGES_UPSERT"]}}'
 
-   Gere o `WEBHOOK_TOKEN` com `openssl rand -hex 24`, coloque no `.env` e use o mesmo valor na URL acima.
+   Gere o `WEBHOOK_TOKEN` com `openssl rand -hex 24`, coloque no `.env` e use o mesmo valor no header acima.
+   Prefira o header a `?token=` na URL: a URL aparece nos logs de acesso.
    Sem ele, qualquer um que alcance a porta do serviço consegue simular mensagens.
    ```
 4. Mande "oi" para o número de teste.
