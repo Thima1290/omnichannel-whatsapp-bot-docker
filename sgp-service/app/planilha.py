@@ -58,6 +58,16 @@ def buscar(linhas: list[dict], processo: str, cpf: str) -> dict | None:
     return achadas[-1] if achadas else None
 
 
+def processos_do_cpf(linhas: list[dict], cpf: str) -> list[str]:
+    """Números de processo (sem repetir, mais recentes primeiro) ligados a um CPF."""
+    c = _digitos(cpf)
+    vistos = []
+    for l in reversed(linhas):
+        if _digitos(l.get("cpf")) == c and l.get("processo") and l["processo"] not in vistos:
+            vistos.append(l["processo"])
+    return vistos
+
+
 def processo_existe(linhas: list[dict], processo: str) -> bool:
     p = _digitos(processo)
     return any(_digitos(l.get("processo")) == p for l in linhas)

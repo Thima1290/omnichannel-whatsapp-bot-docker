@@ -50,6 +50,14 @@ class Settings(BaseSettings):
     google_credenciais: str = "/srv/credenciais/credentials.json"
     sheets_cache_segundos: int = 300
 
+    # Ficha por número de WhatsApp (histórico de atendimentos), em SQLite.
+    arquivo_fichas: str = "/srv/dados/fichas.db"
+    # Documento aprovado vale por N dias para o mesmo número (aí basta confirmar o CPF).
+    # 0 = pede o documento em todo atendimento (decisão do Thiago em 02/12/2026).
+    dias_validade_documento: int = 0
+    # Fichas sem contato há N dias são apagadas (LGPD: guardar só o necessário).
+    dias_guardar_ficha: int = 180
+
     # Limite de tentativas antes de repassar para um atendente
     max_tentativas: int = 3
 

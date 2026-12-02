@@ -5,3 +5,6 @@ __pycache__/
 .pytest_cache/
 credenciais/
 credentials.json
+
+# Fichas dos atendimentos (dados pessoais)
+dados/

@@ -10,6 +10,7 @@ import json
 
 from app import integracoes
 from app.agente import AtendimentoIA, _limpar_resposta
+from app.fichas import Fichas
 from app.mensagem import Mensagem
 
 NUM = "5586999990000"
@@ -62,7 +63,7 @@ def montar(roteiro, servicos):
     async def perfil(_n):
         return None
 
-    return AtendimentoIA(enviar, baixar, perfil, servicos, llm), enviadas, vistas
+    return AtendimentoIA(enviar, baixar, perfil, servicos, llm, fichas=Fichas(":memory:")), enviadas, vistas
 
 
 def txt(t):
@@ -208,7 +209,112 @@ def test_limite_ia_responde_sem_transferir():
     async def llm(_):
         raise agente.LimiteIA("429")
 
-    at = agente.AtendimentoIA(enviar, None, None, llm=llm)
+    at = agente.AtendimentoIA(enviar, None, None, llm=llm, fichas=Fichas(":memory:"))
     msg = Mensagem(numero=NUM, id="x", nome_perfil="", texto="oi")
     asyncio.run(at.processar(msg))
     assert enviados == [agente.MSG_LIMITE_IA]
+
+
+# ---------------------------------------------------------- encerramento
+def test_nao_responde_ok_depois_da_despedida():
+    sv = Servicos()
+    a, env, vistas = montar([
+        chamada("encerrar_atendimento"), texto("Por nada! Até mais."),
+    ], sv)
+    rodar(a, [txt("obrigado"), txt("ok"), txt("👍"), txt("valeu, tchau!")])
+    assert env == ["Por nada! Até mais."]
+    assert len(vistas) == 2          # nenhuma chamada à IA depois da despedida
+
+
+def test_pergunta_nova_depois_da_despedida_reabre():
+    sv = Servicos()
+    a, env, _ = montar([
+        chamada("encerrar_atendimento"), texto("Até mais!"),
+        texto("Claro, me diga o número do processo."),
+    ], sv)
+    rodar(a, [txt("obrigado"), txt("na verdade tenho outro processo")])
+    assert env == ["Até mais!", "Claro, me diga o número do processo."]
+
+
+def test_sem_resposta_nao_envia_nada():
+    a, env, _ = montar([texto("[SEM_RESPOSTA]")], Servicos())
+    rodar(a, [txt("ok")])
+    assert env == []
+
+
+def test_so_confirmacao():
+    from app.agente import so_confirmacao
+    assert so_confirmacao("Ok!") and so_confirmacao("obrigada 🙏") and so_confirmacao("👍")
+    assert not so_confirmacao("ok, e o outro processo?")
+
+
+# ---------------------------------------------------------- busca por CPF
+def test_busca_processos_do_cpf_so_depois_do_documento():
+    sv = Servicos()
+    async def por_cpf(cpf):
+        return [PROC]
+    sv.processos_do_cpf = por_cpf
+    a, env, vistas = montar([
+        chamada("registrar_dados", nome="maria ficticia", cpf=CPF),
+        chamada("buscar_processos_do_cpf"),
+        texto("Preciso do documento primeiro."),
+        chamada("verificar_documento"),
+        chamada("buscar_processos_do_cpf"),
+        chamada("consultar_processo"),
+        texto("Achei."),
+    ], sv)
+    rodar(a, [txt("não sei o número"), DOC])
+    assert sv.consultas == [(PROC, "52998224725", "Maria Ficticia")]
+
+
+# ---------------------------------------------------------- ficha por número
+def test_ficha_guarda_atendimento_e_pede_documento_de_novo():
+    sv = Servicos()
+    fichas = Fichas(":memory:")
+    a, env, vistas = montar([
+        chamada("registrar_dados", nome="maria ficticia", cpf=CPF, processo=PROC),
+        texto("Mande o documento."),
+        chamada("verificar_documento"),
+        chamada("consultar_processo"),
+        texto("Seu processo está na SGP."),
+        chamada("registrar_dados", cpf=CPF),
+        chamada("consultar_processo"),
+        texto("Preciso do documento."),
+    ], sv)
+    a.fichas = fichas
+    rodar(a, [txt("oi"), DOC])
+    f = fichas.carregar(NUM)
+    assert f["nome"] == "Maria Ficticia" and f["processos"] == [PROC]
+    assert f["ultimo_status"].startswith("Resumo")
+
+    # Volta outro dia: nova sessão. Com a regra atual, pede o documento de novo.
+    a.sessoes.clear()
+    rodar(a, [txt("oi de novo")])
+    contexto = vistas[-1][1]["content"]
+    assert "Maria" in contexto and PROC not in contexto
+    assert len(sv.consultas) == 1      # não consultou sem documento
+
+
+def test_ficha_com_validade_confirma_so_pelo_cpf(monkeypatch):
+    from app.agente import settings
+    monkeypatch.setattr(settings, "dias_validade_documento", 30)
+    sv = Servicos()
+    fichas = Fichas(":memory:")
+    fichas.salvar(NUM, nome="Maria Ficticia", cpf="52998224725", documento_em=__import__("time").time(),
+                  processos=[PROC], ultimo_contato=__import__("time").time())
+    a, env, vistas = montar([
+        chamada("registrar_dados", cpf="111.444.777-35"),
+        chamada("consultar_processo"),
+        texto("Preciso do documento."),
+    ], sv)
+    a.fichas = fichas
+    rodar(a, [txt("oi")])
+    assert sv.consultas == []            # CPF diferente: não aproveita a ficha
+
+
+def test_fichas_antigas_sao_apagadas():
+    f = Fichas(":memory:")
+    f.salvar("1", ultimo_contato=0)
+    f.salvar("2", ultimo_contato=__import__("time").time())
+    assert f.apagar_antigas(180) == 1
+    assert f.carregar("1") is None and f.carregar("2")

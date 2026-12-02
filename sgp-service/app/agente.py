@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from . import cpf as cpf_util
+from . import fichas as fichas_mod
 from . import integracoes
 from . import processo as processo_util
 from .config import settings
@@ -40,6 +41,9 @@ Como atender:
 - Sempre que a pessoa informar nome, CPF ou número do processo, chame `registrar_dados`.
 - Quando a pessoa mandar um arquivo e o nome e o CPF já estiverem registrados, chame `verificar_documento`.
 - Depois do documento aprovado e com o processo registrado, chame `consultar_processo` e explique o resultado com as palavras da pessoa.
+- Se a pessoa não souber o número do processo, diga que dá para procurar pelo CPF depois que o documento for aprovado; aí chame `buscar_processos_do_cpf` e pergunte qual ela quer consultar.
+- Quando a dúvida da pessoa estiver resolvida e ela agradecer, confirmar ("ok", "obrigado", 👍) ou se despedir, chame `encerrar_atendimento` e despeça-se numa frase curta. Não fique respondendo a confirmações.
+- Se a mensagem for só uma confirmação e não houver nada pendente, responda exatamente [SEM_RESPOSTA].
 - Chame `transferir_atendente` quando a pessoa pedir para falar com alguém, quando ficar irritada, quando o assunto não for andamento de processo e você não souber responder, ou quando uma ferramenta pedir.
 
 Regras que você nunca quebra:
@@ -71,6 +75,14 @@ FERRAMENTAS = [
         "description": "Consulta o processo registrado no SEI e na planilha da SGP. Só funciona depois do documento aprovado.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
+        "name": "buscar_processos_do_cpf",
+        "description": "Lista os processos ligados ao CPF da pessoa, para quando ela não sabe o número. Só funciona depois do documento aprovado.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "encerrar_atendimento",
+        "description": "Encerra o atendimento quando a pessoa já foi atendida e está só agradecendo, confirmando ou se despedindo.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
         "name": "transferir_atendente",
         "description": "Passa a conversa para um atendente humano da SGP.",
         "parameters": {"type": "object", "properties": {
@@ -96,6 +108,25 @@ class SessaoIA:
     ultima_midia: tuple[str, str] | None = None   # (id da mensagem, mimetype)
     documentos_reprovados: int = 0
     repassado_em: float = 0.0
+    encerrado: bool = False
+    ficha: dict | None = None          # atendimento anterior deste número
+    ficha_valida: bool = False         # documento aprovado há menos de N dias
+
+
+_CONFIRMACOES = {
+    "ok", "okay", "okk", "blz", "beleza", "obrigado", "obrigada", "obg", "brigado", "brigada",
+    "vlw", "valeu", "tchau", "ate", "logo", "mais", "certo", "entendi", "show", "top",
+    "joia", "otimo", "perfeito", "sim", "ta", "bom", "dia", "tarde", "noite", "muito",
+    "de", "nada", "combinado", "isso", "pode", "deixa", "kk", "kkk", "rs", "e", "um", "abraco",
+}
+
+
+def so_confirmacao(texto: str) -> bool:
+    """True para "ok", "obrigado!", "👍", "valeu, tchau" e parecidos."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", texto.lower()).encode("ascii", "ignore").decode()
+    palavras = re.findall(r"[a-z]+", t)
+    return all(p in _CONFIRMACOES for p in palavras)
 
 
 def _limpar_resposta(texto: str) -> str:
@@ -136,8 +167,10 @@ def _segundos(valor) -> float | None:
 
 
 class AtendimentoIA:
-    def __init__(self, enviar, baixar_midia, foto_perfil, servicos=integracoes, llm=chamar_groq):
+    def __init__(self, enviar, baixar_midia, foto_perfil, servicos=integracoes, llm=chamar_groq,
+                 fichas=None):
         self.sessoes: dict[str, SessaoIA] = {}
+        self.fichas = fichas if fichas is not None else fichas_mod.padrao()
         self.enviar = enviar
         self.baixar_midia = baixar_midia
         self.foto_perfil = foto_perfil
@@ -166,8 +199,20 @@ class AtendimentoIA:
                 erros.append("processo: formato esperado 00000.000000/0000-00")
             else:
                 s.processo = processo_util.normalizar(processo)
+        extra = {}
+        if (not s.documento_ok and s.ficha_valida and s.cpf and s.ficha
+                and s.cpf == s.ficha.get("cpf")):
+            # Mesmo número, mesmo CPF e documento aprovado há pouco: não pede de novo.
+            s.nome = s.nome or s.ficha.get("nome", "")
+            s.documento_ok = True
+            extra = {"identidade_confirmada_por_atendimento_anterior": True,
+                     "processos_anteriores": s.ficha.get("processos", [])}
+            if not s.processo and len(extra["processos_anteriores"]) == 1:
+                s.processo = extra["processos_anteriores"][0]
+        elif s.ficha_valida and s.cpf and s.ficha and s.cpf != s.ficha.get("cpf"):
+            extra = {"aviso": "CPF diferente do atendimento anterior; peça o documento"}
         faltando = [c for c, v in (("nome", s.nome), ("cpf", s.cpf), ("processo", s.processo)) if not v]
-        return {"ok": not erros, "erros": erros, "faltando": faltando,
+        return {"ok": not erros, "erros": erros, "faltando": faltando, **extra,
                 "documento_aprovado": s.documento_ok,
                 "registrado": {"nome": s.nome, "cpf_final": s.cpf[-3:] if s.cpf else "",
                                "processo": s.processo}}
@@ -187,7 +232,12 @@ class AtendimentoIA:
                        "rosto_perfil_confere": doc.rosto_perfil_confere}
         if doc.aprovado:
             s.documento_ok = True
-            return {"ok": True, "aprovado": True, "tipo": doc.tipo}
+            anteriores = (s.ficha or {}).get("processos", []) if (s.ficha or {}).get("cpf") == s.cpf else []
+            self.fichas.salvar(numero, nome=s.nome, cpf=s.cpf, documento_em=time.time())
+            if not s.processo and len(anteriores) == 1:
+                s.processo = anteriores[0]
+            return {"ok": True, "aprovado": True, "tipo": doc.tipo,
+                    "processos_anteriores": anteriores}
         s.documentos_reprovados += 1
         resposta = {"ok": True, "aprovado": False,
                     "motivo": "; ".join(doc.observacoes) or "dados não conferem",
@@ -211,7 +261,25 @@ class AtendimentoIA:
         if not r.cpf_e_interessado:
             return {"ok": True, "encontrado": True, "interessado": False,
                     "orientacao": "explique que só informa a interessados e transfira para um atendente"}
+        ficha = self.fichas.carregar(numero) or {}
+        processos = [p for p in ficha.get("processos", []) if p != s.processo] + [s.processo]
+        self.fichas.salvar(numero, processos=processos, ultimo_status=(r.resumo or "")[:500])
         return {"ok": True, "encontrado": True, "interessado": True, "resumo": r.resumo}
+
+    async def _buscar_processos_do_cpf(self, s: SessaoIA, numero: str, **_):
+        if not s.documento_ok:
+            return {"ok": False, "erro": "documento ainda não aprovado; peça o documento antes"}
+        processos = await self.servicos.processos_do_cpf(s.cpf)
+        if not processos:
+            return {"ok": True, "processos": [],
+                    "orientacao": "não achei processos por esse CPF; peça o número ou transfira"}
+        if len(processos) == 1:
+            s.processo = processos[0]
+        return {"ok": True, "processos": processos}
+
+    async def _encerrar(self, s: SessaoIA, numero: str, **_):
+        s.encerrado = True
+        return {"ok": True, "orientacao": "despeça-se numa frase curta"}
 
     async def _transferir(self, s: SessaoIA, numero: str, motivo: str = "", **_):
         if s.repassado_em:
@@ -220,12 +288,16 @@ class AtendimentoIA:
             "nome": s.nome, "cpf": cpf_util.mascarar(s.cpf), "processo": s.processo,
             "etapa": "verificado" if s.documento_ok else "triagem", "documento": s.documento})
         s.repassado_em = time.time()
+        ficha = self.fichas.carregar(numero) or {}
+        self.fichas.salvar(numero, repasses=(ficha.get("repasses") or 0) + 1)
         return {"ok": True, "orientacao": "avise que a equipe da SGP vai responder por aqui"}
 
     async def _executar(self, s: SessaoIA, numero: str, nome: str, args: dict) -> dict:
         funcoes = {"registrar_dados": self._registrar_dados,
                    "verificar_documento": self._verificar_documento,
                    "consultar_processo": self._consultar_processo,
+                   "buscar_processos_do_cpf": self._buscar_processos_do_cpf,
+                   "encerrar_atendimento": self._encerrar,
                    "transferir_atendente": self._transferir}
         if nome not in funcoes:
             return {"ok": False, "erro": "ferramenta desconhecida"}
@@ -233,15 +305,50 @@ class AtendimentoIA:
             return await funcoes[nome](s, **args)
         return await funcoes[nome](s, numero, **args)
 
+    # ------------------------------------------------------------ ficha
+    def _nova_sessao(self, numero: str) -> SessaoIA:
+        s = SessaoIA()
+        s.ficha = self.fichas.carregar(numero)
+        if s.ficha and s.ficha.get("cpf") and s.ficha.get("documento_em"):
+            idade = time.time() - s.ficha["documento_em"]
+            s.ficha_valida = idade < settings.dias_validade_documento * 86400
+        return s
+
+    def _contexto(self, s: SessaoIA) -> str:
+        """O que a IA pode saber de atendimentos anteriores, sem revelar dados antes da hora."""
+        f = s.ficha
+        if not f or not f.get("nome"):
+            return ("Primeiro atendimento deste número. Na primeira resposta, avise em meia frase "
+                    "que os dados do atendimento ficam guardados para agilizar os próximos contatos.")
+        primeiro_nome = f["nome"].split()[0]
+        if s.documento_ok:
+            return (f"Pessoa já identificada: {f['nome']}. Processos consultados antes: "
+                    f"{', '.join(f.get('processos') or []) or 'nenhum'}. "
+                    f"Último andamento informado: {f.get('ultimo_status') or '—'}")
+        if s.ficha_valida:
+            return (f"Este número já foi atendido antes e o documento foi aprovado há poucos dias. "
+                    f"Cumprimente pelo primeiro nome ({primeiro_nome}) e peça só o CPF para confirmar "
+                    f"a identidade (chame registrar_dados com o CPF). Não peça o documento de novo, "
+                    f"a não ser que a ferramenta mande. Não cite processos antes da confirmação.")
+        return (f"Este número já foi atendido antes ({primeiro_nome}). Cumprimente pelo primeiro "
+                f"nome e, por segurança, peça CPF e foto do documento de novo (é a regra em todo "
+                f"atendimento). Não cite processos antes do documento aprovado; depois dele, "
+                f"`registrar_dados` e `consultar_processo` já mostram o histórico.")
+
     # ------------------------------------------------------------ conversa
     async def processar(self, m: Mensagem) -> None:
         s = self.sessoes.get(m.numero)
         if s is None or m.texto.lower().strip() in PALAVRAS_REINICIO:
-            s = self.sessoes[m.numero] = SessaoIA()
+            s = self.sessoes[m.numero] = self._nova_sessao(m.numero)
         if s.repassado_em:
             if time.time() - s.repassado_em < settings.horas_silencio_apos_repasse * 3600:
                 return
-            s = self.sessoes[m.numero] = SessaoIA()
+            s = self.sessoes[m.numero] = self._nova_sessao(m.numero)
+        if s.encerrado and not m.tipo_midia and so_confirmacao(m.texto):
+            return                      # "ok", "obrigado" depois da despedida: não responde
+        s.encerrado = False
+        self.fichas.salvar(m.numero, ultimo_contato=time.time())
+        self.fichas.limpar_de_vez_em_quando()
 
         if m.tipo_midia in ("imagem", "pdf"):
             s.ultima_midia = (m.id, m.mimetype or "")
@@ -257,12 +364,15 @@ class AtendimentoIA:
                 janela = s.historico[-settings.historico_max:]
                 while janela and janela[0]["role"] == "tool":
                     janela = janela[1:]
-                resposta = await self.llm([{"role": "system", "content": PROMPT_SISTEMA}] + janela)
+                resposta = await self.llm([{"role": "system", "content": PROMPT_SISTEMA},
+                                           {"role": "system", "content": self._contexto(s)}] + janela)
                 chamadas = resposta.get("tool_calls") or []
                 s.historico.append({k: v for k, v in resposta.items()
                                     if k in ("role", "content", "tool_calls")} | {"role": "assistant"})
                 if not chamadas:
                     texto = _limpar_resposta(resposta.get("content") or "")
+                    if "SEM_RESPOSTA" in texto:
+                        return
                     if texto:
                         await self.enviar(m.numero, texto)
                     return
