@@ -75,6 +75,43 @@ Mailpit      → captura de e-mails em ambiente de desenvolvimento
 
 > ⚠️ **Nunca versione o arquivo `.env`** — ele contém credenciais e segredos reais. Use sempre o `.env.example` como referência.
 
+## Serviço SGP (triagem e verificação de identidade)
+
+A pasta `sgp-service/` traz um serviço em Python (FastAPI) que recebe as mensagens da Evolution API e conduz a triagem:
+
+1. Nome completo → CPF (com validação dos dígitos) → número do processo SEI;
+2. Pede a foto ou PDF de um documento com foto (RG, CNH ou CPF);
+3. Confere o documento com os dados informados e com a foto de perfil (indicador extra);
+4. Se a pessoa for interessada no processo, envia um resumo do andamento;
+5. Repassa para um atendente (Chatwoot) quando a pessoa pede, após 3 tentativas com erro, ou quando não for possível confirmar a identidade.
+
+**Verificação do documento** (`sgp-service/app/documento.py`): a foto ou a primeira página do PDF é lida por um modelo com visão do Groq (plano gratuito, chave em `GROQ_API_KEY`), que devolve nome, CPF e tipo do documento. O nome precisa bater no primeiro e no último sobrenome e o CPF precisa ser idêntico. A foto de perfil do WhatsApp é comparada com o rosto do documento usando OpenCV (YuNet + SFace, rodando no servidor); esse resultado é só um indicador e vai junto no repasse ao atendente, sem reprovar a pessoa sozinho.
+
+**Consulta do processo** (`sgp-service/app/sei.py` e `planilha.py`):
+
+- **SEI**: usa a mesma API REST do [robo-verbas-sei](https://github.com/Thima1290/robo-verbas-sei) (login com usuário e senha, token renovado sozinho). Lista os documentos do processo e mostra o último andamento, a data e a unidade.
+- **Planilha**: lê a planilha auxiliar do Google Sheets (somente leitura, cache de 5 minutos) e procura a linha com o mesmo processo e CPF, de onde vêm o valor calculado e a data do despacho.
+- **Só para interessados**: a pessoa precisa aparecer na planilha com aquele processo, ou o CPF dela precisa constar em um dos 5 documentos mais recentes. Se não, o atendimento vai para a equipe.
+- Se o SEI estiver fora do ar e não houver dado na planilha, o bot avisa e repassa.
+
+> ⚠️ Este repositório é público: nunca versione planilha, `credentials.json`, `.env` ou dados de servidores. Os testes usam só dados fictícios.
+
+> O repasse ao Chatwoot ainda é de demonstração (`sgp-service/app/integracoes.py`) e será feito no passo 4.
+
+### Ligando o serviço ao WhatsApp
+
+1. Preencha `EVOLUTION_INSTANCE` e `EVOLUTION_API_KEY` no `.env` e rode `docker compose up -d --build`.
+2. Na Evolution API, crie a instância com um **número de teste** (não use o número oficial da SGP no protótipo) e **desative a integração com o Typebot** nessa instância, para os dois não responderem juntos.
+3. Aponte o webhook da instância para o serviço:
+   ```bash
+   curl -X POST http://localhost:8080/webhook/set/$EVOLUTION_INSTANCE \
+     -H "apikey: $EVOLUTION_API_KEY" -H "Content-Type: application/json" \
+     -d '{"webhook":{"enabled":true,"url":"http://sgp-service:8090/webhook/evolution","events":["MESSAGES_UPSERT"]}}'
+   ```
+4. Mande "oi" para o número de teste.
+
+Testes: `cd sgp-service && pip install -r requirements.txt && python -m pytest`.
+
 ## Estrutura do repositório
 
 ```
@@ -83,7 +120,8 @@ Mailpit      → captura de e-mails em ambiente de desenvolvimento
 ├── .env.example           # Modelo de variáveis de ambiente (sem segredos reais)
 ├── meg-agente.json                          # Fluxo: classificação por IA + protocolo
 ├── fluxo_meg_lhama_opcoes.json               # Fluxo: agente com opções (integração IA Lhama)
-└── typebot-export-lead-generation-nlfmoyr.json  # Fluxo: atendimento e captação de tipos de processo
+├── typebot-export-lead-generation-nlfmoyr.json  # Fluxo: atendimento e captação de tipos de processo
+└── sgp-service/          # Serviço Python: triagem, documento, SEI, repasse humano
 ```
 
 ## Sobre o projeto

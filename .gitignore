@@ -1,3 +1,7 @@
 .env
 docker-compose.yml.bak
 stirling-data/
+__pycache__/
+.pytest_cache/
+credenciais/
+credentials.json

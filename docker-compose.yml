@@ -140,6 +140,30 @@ services:
       - ./stirling-data/configs:/configs
     restart: unless-stopped
 
+  sgp-service:
+    build: ./sgp-service
+    restart: always
+    ports:
+      - "8090:8090"
+    depends_on:
+      - evolution-api
+    environment:
+      - EVOLUTION_URL=http://evolution-api:8080
+      - EVOLUTION_API_KEY=${EVOLUTION_API_KEY}
+      - EVOLUTION_INSTANCE=${EVOLUTION_INSTANCE}
+      - CHATWOOT_URL=http://chatwoot-web:3000
+      - CHATWOOT_TOKEN=${CHATWOOT_TOKEN}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - SEI_USUARIO=${SEI_USUARIO}
+      - SEI_SENHA=${SEI_SENHA}
+      - SEI_ORGAO=${SEI_ORGAO}
+      - SEI_ID_UNIDADE=${SEI_ID_UNIDADE}
+      - SHEETS_ID=${SHEETS_ID}
+      - SHEETS_ABA=${SHEETS_ABA}
+    volumes:
+      # credentials.json da conta de serviço do Google (fora do Git)
+      - ./credenciais:/srv/credenciais:ro
+
 volumes:
   db_data:
   redis_data:

@@ -1,0 +1,75 @@
+import asyncio
+import io
+import os
+
+import cv2
+import numpy as np
+import pytest
+from PIL import Image
+
+from app import documento, integracoes
+from app.config import settings
+
+CPF = "52998224725"
+
+
+def _jpeg(cor=(200, 200, 200)) -> bytes:
+    img = np.full((300, 500, 3), cor, np.uint8)
+    return cv2.imencode(".jpg", img)[1].tobytes()
+
+
+def _pdf() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 250), "white").save(buf, "PDF")
+    return buf.getvalue()
+
+
+def test_nomes():
+    assert documento.nomes_conferem("Maria da Silva", "MARIA APARECIDA DA SILVA")
+    assert documento.nomes_conferem("joao souza", "JOÃO SOUZA")
+    assert documento.nomes_conferem("Maria Aparecida Silva", "MARIA APARECIDA DA SILVA")
+    assert not documento.nomes_conferem("Maria Silva", "JOSE SILVA")
+    assert not documento.nomes_conferem("Maria", "MARIA SILVA")
+
+
+def test_imagem_e_pdf():
+    assert documento.para_imagem(_jpeg(), "image/jpeg").shape == (300, 500, 3)
+    assert documento.para_imagem(_pdf(), "application/pdf").shape[2] == 3
+    assert documento.para_imagem(b"lixo", "image/jpeg") is None
+
+
+def _verificar(monkeypatch, lido, nome="Maria da Silva", cpf=CPF):
+    async def falso(_img):
+        return lido
+    monkeypatch.setattr(documento, "ler_documento", falso)
+    return asyncio.run(integracoes.verificar_documento(_jpeg(), "image/jpeg", nome, cpf, None))
+
+
+def test_documento_confere(monkeypatch):
+    r = _verificar(monkeypatch, {"legivel": True, "tipo": "CNH",
+                                 "nome": "MARIA DA SILVA", "cpf": "529.982.247-25"})
+    assert r.aprovado and r.rosto_perfil_confere is None
+
+
+def test_cpf_diferente(monkeypatch):
+    r = _verificar(monkeypatch, {"legivel": True, "nome": "MARIA DA SILVA", "cpf": "111.444.777-35"})
+    assert not r.aprovado and "o CPF não confere" in r.observacoes
+
+
+def test_ilegivel(monkeypatch):
+    r = _verificar(monkeypatch, {"legivel": False})
+    assert not r.aprovado and r.observacoes == ["documento ilegível"]
+
+
+def test_falha_da_ia_nao_derruba(monkeypatch):
+    async def erro(_img):
+        raise RuntimeError("sem chave")
+    monkeypatch.setattr(documento, "ler_documento", erro)
+    r = asyncio.run(integracoes.verificar_documento(_jpeg(), "image/jpeg", "Maria Silva", CPF, None))
+    assert not r.aprovado and r.observacoes == ["não consegui ler o documento"]
+
+
+@pytest.mark.skipif(not os.path.exists(settings.modelo_yunet), reason="modelos de rosto ausentes")
+def test_sem_rosto_retorna_none():
+    img = documento.para_imagem(_jpeg(), "image/jpeg")
+    assert documento.rostos_conferem(img, img) is None

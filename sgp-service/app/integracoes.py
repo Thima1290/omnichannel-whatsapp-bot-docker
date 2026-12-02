@@ -1,0 +1,142 @@
+"""Interfaces das partes que serão implementadas nos próximos passos.
+
+Cada função aqui é um ponto de encaixe. As que ainda não foram implementadas
+devolvem respostas de demonstração para que o fluxo completo possa ser
+testado no WhatsApp de ponta a ponta.
+
+- Passo 2: `verificar_documento`  (feito: leitura com IA do Groq + comparação de rosto)
+- Passo 3: `consultar_processo`   (feito: API do SEI + planilha do Google Sheets)
+- Passo 4: `repassar_atendente`   (abrir conversa no Chatwoot)
+"""
+import logging
+from dataclasses import dataclass, field
+
+log = logging.getLogger("sgp.integracoes")
+
+
+@dataclass
+class ResultadoDocumento:
+    legivel: bool
+    nome: str | None = None
+    cpf: str | None = None
+    tipo: str | None = None             # RG, CNH, CPF
+    nome_confere: bool = False
+    cpf_confere: bool = False
+    rosto_perfil_confere: bool | None = None   # None = sem foto de perfil para comparar
+    observacoes: list[str] = field(default_factory=list)
+
+    @property
+    def aprovado(self) -> bool:
+        # A foto de perfil é só um indicador extra: não reprova sozinha.
+        return self.legivel and self.nome_confere and self.cpf_confere
+
+
+@dataclass
+class ResultadoProcesso:
+    encontrado: bool
+    cpf_e_interessado: bool = False
+    resumo: str = ""
+    erro: bool = False          # SEI fora do ar, login recusado etc.
+
+
+async def verificar_documento(arquivo: bytes, mimetype: str, nome: str, cpf: str,
+                              foto_perfil: bytes | None) -> ResultadoDocumento:
+    from . import cpf as cpf_util
+    from . import documento
+
+    img = documento.para_imagem(arquivo, mimetype)
+    if img is None:
+        return ResultadoDocumento(legivel=False, observacoes=["arquivo não é uma imagem válida"])
+    try:
+        lido = await documento.ler_documento(img)
+    except Exception:
+        log.exception("falha ao ler documento com IA")
+        return ResultadoDocumento(legivel=False, observacoes=["não consegui ler o documento"])
+
+    r = ResultadoDocumento(legivel=bool(lido.get("legivel")), nome=lido.get("nome"),
+                           cpf=lido.get("cpf"), tipo=lido.get("tipo"))
+    if not r.legivel:
+        r.observacoes.append("documento ilegível")
+        return r
+    r.nome_confere = documento.nomes_conferem(nome, r.nome or "")
+    r.cpf_confere = cpf_util.limpar(r.cpf or "") == cpf_util.limpar(cpf)
+    if not r.nome_confere:
+        r.observacoes.append("o nome não confere")
+    if not r.cpf_confere:
+        r.observacoes.append("o CPF não confere" if r.cpf else "não achei o CPF no documento")
+
+    if foto_perfil:
+        perfil = documento.para_imagem(foto_perfil, "image/jpeg")
+        if perfil is not None:
+            r.rosto_perfil_confere = documento.rostos_conferem(img, perfil)
+    return r
+
+
+def _formatar_data(valor: str) -> str:
+    """2026-03-05T10:20:00 -> 05/03/2026; mantém outros formatos como vieram."""
+    import re
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", valor or "")
+    return f"{m[3]}/{m[2]}/{m[1]}" if m else (valor or "").split(" ")[0]
+
+
+def montar_resumo(numero: str, proc, linha: dict | None) -> str:
+    partes = [f"📄 *Processo {numero}*"]
+    if proc and proc.ultimo:
+        u = proc.ultimo
+        partes.append(f"• Último andamento: {u.tipo or 'documento'}"
+                      + (f" em {_formatar_data(u.data)}" if u.data else ""))
+        if u.unidade:
+            partes.append(f"• Unidade: {u.unidade}")
+        partes.append(f"• Documentos no processo: {len(proc.documentos)}")
+    if linha:
+        if linha.get("valor"):
+            partes.append(f"• Valor calculado: {linha['valor']}")
+        # DATA DESPACHO = quando o processo foi despachado para outra diretoria/órgão.
+        # DATA ZAP = quando a pessoa entrou em contato pelo WhatsApp (uso interno).
+        if linha.get("data_despacho"):
+            partes.append(f"• Encaminhado pela SGP em: {linha['data_despacho']}")
+        elif linha.get("valor"):
+            partes.append("• Situação: cálculo feito, ainda não encaminhado pela SGP")
+    else:
+        partes.append("• Pagamento: ainda não há cálculo registrado para este processo")
+    return "\n".join(partes)
+
+
+async def consultar_processo(numero_processo: str, cpf: str) -> ResultadoProcesso:
+    from . import planilha
+    from .sei import ErroSEI, sei
+
+    try:
+        linhas = await planilha.linhas()
+    except Exception:
+        log.exception("falha ao ler a planilha")
+        linhas = []
+    linha = planilha.buscar(linhas, numero_processo, cpf)
+
+    try:
+        proc = await sei.processo(numero_processo)
+    except (ErroSEI, Exception):
+        log.exception("falha ao consultar o SEI")
+        if not linha:
+            return ResultadoProcesso(encontrado=False, erro=True)
+        proc = None
+
+    if not proc and not planilha.processo_existe(linhas, numero_processo):
+        return ResultadoProcesso(encontrado=False)
+
+    interessado = linha is not None
+    if not interessado and proc:
+        try:
+            interessado = await sei.cpf_aparece(proc, cpf)
+        except Exception:
+            log.exception("falha ao procurar CPF nos documentos")
+    if not interessado:
+        return ResultadoProcesso(encontrado=True, cpf_e_interessado=False)
+
+    return ResultadoProcesso(encontrado=True, cpf_e_interessado=True,
+                             resumo=montar_resumo(numero_processo, proc, linha))
+
+
+async def repassar_atendente(numero: str, motivo: str, contexto: dict) -> None:
+    # TODO passo 4: abrir/atribuir conversa no Chatwoot com o resumo da triagem.
+    return None
