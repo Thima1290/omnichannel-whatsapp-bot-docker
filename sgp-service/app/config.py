@@ -20,7 +20,8 @@ class Settings(BaseSettings):
 
     # Leitura do documento (Groq, plano gratuito)
     groq_api_key: str = ""
-    groq_modelo_visao: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+    # Modelo com visão do Groq (o Llama 4 Scout foi desativado em 17/07/2026)
+    groq_modelo_visao: str = "qwen/qwen3.8-27b"
 
     # Comparação de rosto (OpenCV). 0.363 é o limite sugerido pelo modelo SFace.
     modelo_yunet: str = "/srv/modelos/face_detection_yunet_2023mar.onnx"
