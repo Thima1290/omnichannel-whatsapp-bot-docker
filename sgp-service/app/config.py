@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     groq_modelo_chat: str = "qwen/qwen3.8-27b"
     # Plano gratuito: ~1000 tokens de saída/min. Sem limite, o Groq recusa com 429.
     groq_max_tokens: int = 400
+    # Trava contra loop: máximo de mensagens do bot para o mesmo número em 10 min.
+    max_respostas_10min: int = 12
     historico_max: int = 30   # mensagens da conversa enviadas à IA a cada vez
 
     # Comparação de rosto (OpenCV). 0.363 é o limite sugerido pelo modelo SFace.
