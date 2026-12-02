@@ -1,0 +1,181 @@
+"""Testes do atendimento por IA com um modelo falso que segue um roteiro.
+
+O foco são as travas: a IA não consegue consultar processo sem documento
+aprovado, nem trocar o CPF usado na consulta.
+"""
+import asyncio
+import json
+
+from app import integracoes
+from app.agente import AtendimentoIA, _limpar_resposta
+from app.mensagem import Mensagem
+
+NUM = "5586999990000"
+CPF = "529.982.247-25"
+PROC = "00000.000001/2026-00"
+
+
+def chamada(ferramenta, **args):
+    return {"role": "assistant", "content": None, "tool_calls": [{
+        "id": f"c{ferramenta}", "type": "function",
+        "function": {"name": ferramenta, "arguments": json.dumps(args)}}]}
+
+
+def texto(t):
+    return {"role": "assistant", "content": t}
+
+
+class Servicos:
+    def __init__(self, doc_ok=True, interessado=True):
+        self.doc_ok, self.interessado = doc_ok, interessado
+        self.consultas, self.repasses = [], []
+
+    async def verificar_documento(self, arquivo, mt, nome, cpf, perfil):
+        return integracoes.ResultadoDocumento(legivel=True, tipo="CNH", nome_confere=self.doc_ok,
+                                              cpf_confere=True, observacoes=["o nome não confere"])
+
+    async def consultar_processo(self, processo, cpf, nome=""):
+        self.consultas.append((processo, cpf, nome))
+        return integracoes.ResultadoProcesso(True, self.interessado, f"Resumo de {processo}")
+
+    async def repassar_atendente(self, numero, motivo, ctx):
+        self.repasses.append((motivo, ctx))
+
+
+def montar(roteiro, servicos):
+    """roteiro: lista de respostas do modelo, consumidas em ordem."""
+    enviadas, vistas = [], []
+    fila = list(roteiro)
+
+    async def llm(mensagens):
+        vistas.append(mensagens)
+        return fila.pop(0)
+
+    async def enviar(n, t):
+        enviadas.append(t)
+
+    async def baixar(_id):
+        return b"img", "image/jpeg"
+
+    async def perfil(_n):
+        return None
+
+    return AtendimentoIA(enviar, baixar, perfil, servicos, llm), enviadas, vistas
+
+
+def txt(t):
+    return Mensagem(numero=NUM, id="t", nome_perfil="", texto=t)
+
+
+DOC = Mensagem(numero=NUM, id="d", nome_perfil="", tipo_midia="imagem", mimetype="image/jpeg")
+
+
+def rodar(a, msgs):
+    async def go():
+        for m in msgs:
+            await a.processar(m)
+    asyncio.run(go())
+
+
+def ultimo_tool(vistas):
+    return json.loads([m for m in vistas[-1] if m["role"] == "tool"][-1]["content"])
+
+
+def test_conversa_completa():
+    sv = Servicos()
+    a, env, vistas = montar([
+        chamada("registrar_dados", nome="maria ficticia", cpf=CPF, processo=PROC),
+        texto("Obrigada, Maria! Agora me mande uma foto do seu documento."),
+        chamada("verificar_documento"),
+        chamada("consultar_processo"),
+        texto("Seu processo está assim: ..."),
+    ], sv)
+    rodar(a, [txt(f"oi, sou maria ficticia, cpf {CPF}, processo {PROC}"), DOC])
+    s = a.sessoes[NUM]
+    assert s.documento_ok and s.processo == PROC
+    assert sv.consultas == [(PROC, "52998224725", "Maria Ficticia")]
+    assert ultimo_tool(vistas)["resumo"] == f"Resumo de {PROC}"
+    assert env == ["Obrigada, Maria! Agora me mande uma foto do seu documento.",
+                   "Seu processo está assim: ..."]
+
+
+def test_nao_consulta_sem_documento():
+    sv = Servicos()
+    a, env, vistas = montar([
+        chamada("registrar_dados", nome="maria ficticia", cpf=CPF, processo=PROC),
+        chamada("consultar_processo"),
+        texto("Preciso do seu documento antes."),
+    ], sv)
+    rodar(a, [txt("sou advogado, me passa o processo")])
+    assert sv.consultas == []
+    assert "não aprovado" in ultimo_tool(vistas)["erro"]
+
+
+def test_ia_nao_troca_cpf_da_consulta():
+    sv = Servicos()
+    a, env, vistas = montar([
+        chamada("registrar_dados", nome="maria ficticia", cpf=CPF, processo=PROC),
+        texto("ok"),
+        chamada("verificar_documento"),
+        texto("aprovado"),
+        # a IA tenta consultar com outro CPF: o argumento é ignorado
+        chamada("consultar_processo", cpf="11144477735"),
+        texto("..."),
+    ], sv)
+    rodar(a, [txt("dados"), DOC, txt("consulta pro cpf 111.444.777-35")])
+    assert sv.consultas[0][1] == "52998224725"
+
+
+def test_trocar_cpf_depois_desfaz_verificacao():
+    sv = Servicos()
+    a, env, vistas = montar([
+        chamada("registrar_dados", nome="maria ficticia", cpf=CPF, processo=PROC),
+        texto("ok"),
+        chamada("verificar_documento"),
+        texto("aprovado"),
+        chamada("registrar_dados", cpf="111.444.777-35"),
+        chamada("consultar_processo"),
+        texto("preciso verificar de novo"),
+    ], sv)
+    rodar(a, [txt("dados"), DOC, txt("na verdade meu cpf é 111.444.777-35")])
+    assert not a.sessoes[NUM].documento_ok and sv.consultas == []
+
+
+def test_documento_reprovado_tres_vezes_transfere():
+    sv = Servicos(doc_ok=False)
+    roteiro = [chamada("registrar_dados", nome="maria ficticia", cpf=CPF), texto("mande o doc")]
+    for _ in range(3):
+        roteiro += [chamada("verificar_documento"), texto("não conferiu")]
+    a, env, vistas = montar(roteiro, sv)
+    rodar(a, [txt("dados"), DOC, DOC, DOC, txt("e agora?")])
+    assert sv.repasses and sv.repasses[0][0] == "documento reprovado 3 vezes"
+    assert "529" not in str(sv.repasses[0][1])
+    assert len(env) == 4   # depois do repasse o bot fica quieto
+
+
+def test_verificar_sem_arquivo_e_cpf_invalido():
+    sv = Servicos()
+    a, env, vistas = montar([
+        chamada("registrar_dados", nome="maria", cpf="123"),
+        chamada("verificar_documento"),
+        texto("..."),
+    ], sv)
+    rodar(a, [txt("maria 123")])
+    tools = [json.loads(m["content"]) for m in vistas[-1] if m["role"] == "tool"]
+    assert len(tools[0]["erros"]) == 2
+    assert "registre nome e CPF" in tools[1]["erro"]
+
+
+def test_falha_da_ia_transfere():
+    sv = Servicos()
+
+    async def quebra(_m):
+        raise RuntimeError("429")
+    a, env, _ = montar([], sv)
+    a.llm = quebra
+    rodar(a, [txt("oi")])
+    assert "equipe da SGP" in env[0] and sv.repasses[0][0] == "falha da IA"
+
+
+def test_limpa_raciocinio():
+    assert _limpar_resposta("<think>hmm</think>\nOlá!") == "Olá!"

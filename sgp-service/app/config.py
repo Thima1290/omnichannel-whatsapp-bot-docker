@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     # Modelo com visão do Groq (o Llama 4 Scout foi desativado em 17/07/2026)
     groq_modelo_visao: str = "qwen/qwen3.8-27b"
 
+    # Atendimento: "agente" (IA conversa e usa ferramentas) ou "roteiro" (perguntas fixas)
+    modo_atendimento: str = "agente"
+    groq_modelo_chat: str = "qwen/qwen3.8-27b"
+    historico_max: int = 30   # mensagens da conversa enviadas à IA a cada vez
+
     # Comparação de rosto (OpenCV). 0.363 é o limite sugerido pelo modelo SFace.
     modelo_yunet: str = "/srv/modelos/face_detection_yunet_2023mar.onnx"
     modelo_sface: str = "/srv/modelos/face_recognition_sface_2021dec.onnx"

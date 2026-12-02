@@ -4,6 +4,8 @@ import logging
 from fastapi import BackgroundTasks, FastAPI, Request
 
 from . import evolution
+from .agente import AtendimentoIA
+from .config import settings
 from .conversa import Atendimento
 from .mensagem import extrair
 
@@ -11,7 +13,13 @@ logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("sgp")
 
 app = FastAPI(title="Serviço SGP")
-atendimento = Atendimento(evolution.enviar_texto, evolution.baixar_midia, evolution.foto_perfil)
+_partes = (evolution.enviar_texto, evolution.baixar_midia, evolution.foto_perfil)
+if settings.modo_atendimento == "agente" and settings.groq_api_key:
+    atendimento = AtendimentoIA(*_partes)
+    log.info("modo de atendimento: agente (IA conversando)")
+else:
+    atendimento = Atendimento(*_partes)
+    log.info("modo de atendimento: roteiro")
 
 
 async def _processar(m):
