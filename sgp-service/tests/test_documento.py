@@ -56,6 +56,17 @@ def test_cpf_diferente(monkeypatch):
     assert not r.aprovado and "o CPF não confere" in r.observacoes
 
 
+def test_log_mostra_motivo_sem_dados_pessoais(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="sgp.integracoes")
+    _verificar(monkeypatch, {"legivel": True, "tipo": "CNH",
+                             "nome": "MARIA DA SILVA", "cpf": "111.444.777-35"})
+    texto = caplog.text
+    assert "cpf_confere=False" in texto and "o CPF não confere" in texto
+    assert "cpf_lido_digitos=11" in texto
+    for dado in ("MARIA", "Maria", "111.444.777-35", "11144477735", CPF):
+        assert dado not in texto
+
+
 def test_ilegivel(monkeypatch):
     r = _verificar(monkeypatch, {"legivel": False})
     assert not r.aprovado and r.observacoes == ["documento ilegível"]

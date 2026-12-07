@@ -100,6 +100,15 @@ A pasta `sgp-service/` traz um serviço em Python (FastAPI) que recebe as mensag
 
 Para ligar: no Chatwoot, crie um usuário/bot para o serviço e copie o *Access Token* do perfil para `CHATWOOT_TOKEN`; o número da conta aparece na URL (`/app/accounts/<N>/`) e vai em `CHATWOOT_CONTA`. Na Evolution API, ative a integração com o Chatwoot na instância de teste.
 
+Na primeira vez, prepare o banco do Chatwoot antes de subir (só precisa uma vez):
+
+```bash
+docker compose run --rm chatwoot-web bundle exec rails db:chatwoot_prepare
+docker compose up -d chatwoot-web chatwoot-worker
+```
+
+Num servidor, defina no `.env` a porta (`CHATWOOT_PORTA`) e o endereço que você abre no navegador (`CHATWOOT_URL_PUBLICA`, ex.: `http://IP_DO_SERVIDOR:8000`).
+
 ### Subindo só o essencial
 
 Para um teste em máquina com pouca memória, dá para subir só o que o bot precisa (sem Typebot, Chatwoot, Mailpit e Stirling PDF):

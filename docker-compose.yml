@@ -96,10 +96,11 @@ services:
     depends_on:
       - postgres
       - redis
+    restart: unless-stopped
     ports:
-      - "8000:3000"
+      - "${CHATWOOT_PORTA:-8000}:3000"
     environment:
-      - FRONTEND_URL=http://localhost:8000
+      - FRONTEND_URL=${CHATWOOT_URL_PUBLICA:-http://localhost:8000}
       - SECRET_KEY_BASE=${CHATWOOT_SECRET_KEY_BASE}
       - POSTGRES_DATABASE=${CHATWOOT_DB_NAME}
       - POSTGRES_HOST=postgres
@@ -111,11 +112,12 @@ services:
 
   chatwoot-worker:
     image: chatwoot/chatwoot:latest
+    restart: unless-stopped
     depends_on:
       - postgres
       - redis
     environment:
-      - FRONTEND_URL=http://localhost:8000
+      - FRONTEND_URL=${CHATWOOT_URL_PUBLICA:-http://localhost:8000}
       - SECRET_KEY_BASE=${CHATWOOT_SECRET_KEY_BASE}
       - POSTGRES_DATABASE=${CHATWOOT_DB_NAME}
       - POSTGRES_HOST=postgres

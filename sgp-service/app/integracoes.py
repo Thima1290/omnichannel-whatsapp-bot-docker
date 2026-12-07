@@ -41,6 +41,18 @@ class ResultadoProcesso:
 
 async def verificar_documento(arquivo: bytes, mimetype: str, nome: str, cpf: str,
                               foto_perfil: bytes | None) -> ResultadoDocumento:
+    r = await _verificar_documento(arquivo, mimetype, nome, cpf, foto_perfil)
+    # Só o resultado da conferência vai para o log: nunca o nome ou o CPF.
+    digitos_cpf = sum(ch.isdigit() for ch in (r.cpf or ""))
+    log.info("documento: legivel=%s tipo=%s nome_confere=%s cpf_confere=%s "
+             "cpf_lido_digitos=%d aprovado=%s motivo=%s",
+             r.legivel, r.tipo, r.nome_confere, r.cpf_confere, digitos_cpf,
+             r.aprovado, "; ".join(r.observacoes) or "-")
+    return r
+
+
+async def _verificar_documento(arquivo: bytes, mimetype: str, nome: str, cpf: str,
+                               foto_perfil: bytes | None) -> ResultadoDocumento:
     from . import cpf as cpf_util
     from . import documento
 
