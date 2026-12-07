@@ -22,9 +22,15 @@ log = logging.getLogger("sgp.documento")
 
 PROMPT = """Você recebe a imagem de um documento brasileiro de identificação.
 Responda SOMENTE com um JSON no formato:
-{"legivel": true|false, "tipo": "RG"|"CNH"|"CPF"|"OUTRO", "nome": "...", "cpf": "...", "tem_foto": true|false}
-Regras: copie nome e CPF exatamente como aparecem; use null se não conseguir ler;
-"legivel" é false se a imagem estiver borrada, cortada ou não for um documento."""
+{"legivel": true|false, "tipo": "RG"|"CNH"|"CPF"|"OUTRO", "nome": "...", "cpf": "...",
+ "numeros": ["...", "..."], "tem_foto": true|false}
+Regras:
+- copie nome e CPF exatamente como aparecem; use null se não conseguir ler;
+- o CPF tem 11 dígitos, no formato 000.000.000-00, e fica no campo marcado "CPF".
+  Na CNH, não confunda com o Nº de registro, o número do documento, o RENACH ou o espelho;
+- em "numeros", transcreva TODOS os números com 11 dígitos que aparecem no documento
+  (com ou sem pontos e traço), mesmo que não tenha certeza de qual é o CPF;
+- "legivel" é false se a imagem estiver borrada, cortada ou não for um documento."""
 
 
 # ---------- imagem ----------
@@ -44,7 +50,7 @@ def para_imagem(arquivo: bytes, mimetype: str) -> np.ndarray | None:
     return img
 
 
-def reduzir(img: np.ndarray, lado_max: int = 1600) -> np.ndarray:
+def reduzir(img: np.ndarray, lado_max: int = 2000) -> np.ndarray:
     h, w = img.shape[:2]
     escala = lado_max / max(h, w)
     return cv2.resize(img, (int(w * escala), int(h * escala))) if escala < 1 else img

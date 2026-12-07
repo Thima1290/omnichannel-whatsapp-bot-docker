@@ -56,6 +56,32 @@ def test_cpf_diferente(monkeypatch):
     assert not r.aprovado and "o CPF não confere" in r.observacoes
 
 
+def test_cpf_achado_na_lista_de_numeros(monkeypatch):
+    # A IA não soube qual era o CPF, mas transcreveu os números da CNH.
+    r = _verificar(monkeypatch, {"legivel": True, "tipo": "CNH", "nome": "MARIA DA SILVA",
+                                 "cpf": None, "numeros": ["01234567890", "529.982.247-25"]})
+    assert r.aprovado and r.numeros_lidos == 2
+
+
+def test_numeros_sem_o_cpf_informado(monkeypatch):
+    r = _verificar(monkeypatch, {"legivel": True, "tipo": "CNH", "nome": "MARIA DA SILVA",
+                                 "cpf": None, "numeros": ["01234567890"]})
+    assert not r.aprovado and r.observacoes == ["o CPF não confere"]
+
+
+def test_sem_cpf_nem_numeros(monkeypatch):
+    r = _verificar(monkeypatch, {"legivel": True, "tipo": "CNH", "nome": "MARIA DA SILVA",
+                                 "cpf": None, "numeros": None})
+    assert not r.aprovado and r.observacoes == ["não achei o CPF no documento"]
+
+
+def test_cpf_como_numero_e_nome_errado(monkeypatch):
+    # Mesmo com o CPF na lista, o nome precisa bater.
+    r = _verificar(monkeypatch, {"legivel": True, "nome": "JOSE SOUZA",
+                                 "cpf": 52998224725, "numeros": [52998224725]})
+    assert r.cpf_confere and not r.aprovado and r.observacoes == ["o nome não confere"]
+
+
 def test_log_mostra_motivo_sem_dados_pessoais(monkeypatch, caplog):
     caplog.set_level("INFO", logger="sgp.integracoes")
     _verificar(monkeypatch, {"legivel": True, "tipo": "CNH",

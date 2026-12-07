@@ -23,6 +23,7 @@ class ResultadoDocumento:
     nome_confere: bool = False
     cpf_confere: bool = False
     rosto_perfil_confere: bool | None = None   # None = sem foto de perfil para comparar
+    numeros_lidos: int = 0              # quantos números de 11 dígitos a IA transcreveu
     observacoes: list[str] = field(default_factory=list)
 
     @property
@@ -45,8 +46,8 @@ async def verificar_documento(arquivo: bytes, mimetype: str, nome: str, cpf: str
     # Só o resultado da conferência vai para o log: nunca o nome ou o CPF.
     digitos_cpf = sum(ch.isdigit() for ch in (r.cpf or ""))
     log.info("documento: legivel=%s tipo=%s nome_confere=%s cpf_confere=%s "
-             "cpf_lido_digitos=%d aprovado=%s motivo=%s",
-             r.legivel, r.tipo, r.nome_confere, r.cpf_confere, digitos_cpf,
+             "cpf_lido_digitos=%d numeros_lidos=%d aprovado=%s motivo=%s",
+             r.legivel, r.tipo, r.nome_confere, r.cpf_confere, digitos_cpf, r.numeros_lidos,
              r.aprovado, "; ".join(r.observacoes) or "-")
     return r
 
@@ -65,17 +66,25 @@ async def _verificar_documento(arquivo: bytes, mimetype: str, nome: str, cpf: st
         log.exception("falha ao ler documento com IA")
         return ResultadoDocumento(legivel=False, observacoes=["não consegui ler o documento"])
 
+    cpf_lido = lido.get("cpf")
     r = ResultadoDocumento(legivel=bool(lido.get("legivel")), nome=lido.get("nome"),
-                           cpf=lido.get("cpf"), tipo=lido.get("tipo"))
+                           cpf=str(cpf_lido) if cpf_lido else None, tipo=lido.get("tipo"))
     if not r.legivel:
         r.observacoes.append("documento ilegível")
         return r
     r.nome_confere = documento.nomes_conferem(nome, r.nome or "")
-    r.cpf_confere = cpf_util.limpar(r.cpf or "") == cpf_util.limpar(cpf)
+    # A IA só transcreve; quem decide se o CPF informado está no documento é o código.
+    numeros = lido.get("numeros")
+    numeros = [str(n) for n in numeros if n] if isinstance(numeros, list) else []
+    r.numeros_lidos = len(numeros)
+    informado = cpf_util.limpar(cpf)
+    candidatos = {cpf_util.limpar(str(n)) for n in [r.cpf or "", *numeros]}
+    r.cpf_confere = len(informado) == 11 and informado in candidatos
     if not r.nome_confere:
         r.observacoes.append("o nome não confere")
     if not r.cpf_confere:
-        r.observacoes.append("o CPF não confere" if r.cpf else "não achei o CPF no documento")
+        achou = r.cpf or any(len(c) == 11 for c in candidatos)
+        r.observacoes.append("o CPF não confere" if achou else "não achei o CPF no documento")
 
     if foto_perfil:
         perfil = documento.para_imagem(foto_perfil, "image/jpeg")
