@@ -24,6 +24,9 @@ class ResultadoDocumento:
     cpf_confere: bool = False
     rosto_perfil_confere: bool | None = None   # None = sem foto de perfil para comparar
     numeros_lidos: int = 0              # quantos números de 11 dígitos a IA transcreveu
+    pdf_tem_texto: bool | None = None   # None = não é PDF
+    cpf_no_texto_do_pdf: bool = False   # CPF informado achado no texto embutido do PDF
+    menor_diferenca: int | None = None  # dígitos diferentes entre o CPF e o número lido mais parecido
     observacoes: list[str] = field(default_factory=list)
 
     @property
@@ -46,8 +49,10 @@ async def verificar_documento(arquivo: bytes, mimetype: str, nome: str, cpf: str
     # Só o resultado da conferência vai para o log: nunca o nome ou o CPF.
     digitos_cpf = sum(ch.isdigit() for ch in (r.cpf or ""))
     log.info("documento: legivel=%s tipo=%s nome_confere=%s cpf_confere=%s "
-             "cpf_lido_digitos=%d numeros_lidos=%d aprovado=%s motivo=%s",
+             "cpf_lido_digitos=%d numeros_lidos=%d pdf_tem_texto=%s cpf_no_texto_do_pdf=%s "
+             "menor_diferenca=%s aprovado=%s motivo=%s",
              r.legivel, r.tipo, r.nome_confere, r.cpf_confere, digitos_cpf, r.numeros_lidos,
+             r.pdf_tem_texto, r.cpf_no_texto_do_pdf, r.menor_diferenca,
              r.aprovado, "; ".join(r.observacoes) or "-")
     return r
 
@@ -79,7 +84,15 @@ async def _verificar_documento(arquivo: bytes, mimetype: str, nome: str, cpf: st
     r.numeros_lidos = len(numeros)
     informado = cpf_util.limpar(cpf)
     candidatos = {cpf_util.limpar(str(n)) for n in [r.cpf or "", *numeros]}
+    if documento.eh_pdf(arquivo, mimetype):
+        # PDF com texto embutido (ex.: CNH-e): o CPF é conferido direto no texto, sem a IA.
+        r.pdf_tem_texto, do_texto = documento.cpfs_no_texto_do_pdf(arquivo)
+        r.cpf_no_texto_do_pdf = informado in do_texto
+        candidatos.update(do_texto)
     r.cpf_confere = len(informado) == 11 and informado in candidatos
+    onze = [c for c in candidatos if len(c) == 11]
+    if onze and len(informado) == 11:
+        r.menor_diferenca = min(sum(a != b for a, b in zip(c, informado)) for c in onze)
     if not r.nome_confere:
         r.observacoes.append("o nome não confere")
     if not r.cpf_confere:

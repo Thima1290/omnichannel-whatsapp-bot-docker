@@ -35,19 +35,54 @@ Regras:
 
 # ---------- imagem ----------
 
+def eh_pdf(arquivo: bytes, mimetype: str) -> bool:
+    return "pdf" in (mimetype or "") or arquivo[:4] == b"%PDF"
+
+
 def para_imagem(arquivo: bytes, mimetype: str) -> np.ndarray | None:
     """Converte foto ou PDF em imagem BGR (OpenCV)."""
-    if "pdf" in (mimetype or "") or arquivo[:4] == b"%PDF":
+    if eh_pdf(arquivo, mimetype):
         import pypdfium2 as pdfium
         pagina = pdfium.PdfDocument(arquivo)[0]
         largura, altura = pagina.get_size()
-        escala = min(2.0, 3000 / max(largura, altura, 1))   # página gigante não estoura a memória
+        # Resolução alta (a CNH-e ocupa só parte da página A4), mas sem estourar a memória.
+        escala = min(4.0, 4000 / max(largura, altura, 1))
         rgb = pagina.render(scale=escala).to_numpy()
-        return cv2.cvtColor(rgb[:, :, :3], cv2.COLOR_RGB2BGR)
+        return cortar_margens(cv2.cvtColor(rgb[:, :, :3], cv2.COLOR_RGB2BGR))
     img = cv2.imdecode(np.frombuffer(arquivo, np.uint8), cv2.IMREAD_COLOR)
     if img is not None and img.shape[0] * img.shape[1] > 50_000_000:
         return None          # imagem absurda (ex.: "bomba" de pixels): recusa
     return img
+
+
+def cortar_margens(img: np.ndarray, folga: int = 20) -> np.ndarray:
+    """Corta as bordas brancas (página de PDF), para o documento ocupar a imagem."""
+    cinza = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    ys, xs = np.nonzero(cinza < 235)
+    if len(xs) == 0:
+        return img
+    h, w = cinza.shape
+    x0, x1 = max(0, xs.min() - folga), min(w, xs.max() + folga + 1)
+    y0, y1 = max(0, ys.min() - folga), min(h, ys.max() + folga + 1)
+    if (x1 - x0) * (y1 - y0) < 0.02 * w * h:     # sobrou quase nada: melhor não cortar
+        return img
+    return img[y0:y1, x0:x1]
+
+
+_CPF_NO_TEXTO = re.compile(r"(?<!\d)\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}(?!\d)")
+
+
+def cpfs_no_texto_do_pdf(arquivo: bytes) -> tuple[bool, list[str]]:
+    """Lê o texto embutido do PDF (se houver). Devolve (tem_texto, números de 11 dígitos)."""
+    import pypdfium2 as pdfium
+    try:
+        pdf = pdfium.PdfDocument(arquivo)
+        texto = " ".join(pdf[i].get_textpage().get_text_bounded() for i in range(min(len(pdf), 3)))
+    except Exception:
+        log.exception("falha ao ler o texto do PDF")
+        return False, []
+    numeros = [re.sub(r"\D", "", m) for m in _CPF_NO_TEXTO.findall(texto)]
+    return bool(texto.strip()), numeros
 
 
 def reduzir(img: np.ndarray, lado_max: int = 2000) -> np.ndarray:
